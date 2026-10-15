@@ -7,10 +7,11 @@
  */
 import type { AttachmentStore } from "@deepseek-ai/dsh-attachment";
 import type { Context as PiContext, ImageContent, Message as PiMessage, TextContent, Tool } from "@earendil-works/pi-ai";
-import { CallId, contentHasImage, LlmError } from "@deepseek-ai/dsh-llm";
+import { contentHasImage, LlmError } from "@deepseek-ai/dsh-llm";
 import type { GenerateOptions, Message, ToolResultBlock } from "@deepseek-ai/dsh-llm";
 import { INVALID_REQUEST, UNSUPPORTED_CONTENT } from "./errors.ts";
 import { toPiAssistant } from "./replay.ts";
+import { CallId } from "./host-compat.ts";
 
 /** Join the text blocks of one harness message. */
 function flattenText(message: Message): string {

@@ -21,7 +21,6 @@
  * implemented here with public APIs so the gate is synchronous and observable.
  */
 import { Context } from "@deepseek-ai/cordis";
-import { deepEqualJson, settingsNamespace } from "@deepseek-ai/dsh-settings";
 import type { SettingsNamespace, SettingsProvider, SettingsScope } from "@deepseek-ai/dsh-settings";
 import type {
   AdapterRegistrationHandle,
@@ -33,6 +32,7 @@ import { join } from "node:path";
 import { BUNDLE_ROW_ID, DISPLAY_NAME, PROVIDER_ROUTE } from "./contract.ts";
 import { Config, assertServiceable } from "./config.ts";
 import type { Config as ConfigType, SectionInput } from "./config.ts";
+import { deepEqualJson, settingsNamespace } from "./host-compat.ts";
 import { isRecord } from "./guards.ts";
 import { resolveApiKey } from "./credentials.ts";
 import { embeddedPatches } from "./catalog-loader.ts";

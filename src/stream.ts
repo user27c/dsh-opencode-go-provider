@@ -8,13 +8,14 @@
  * stream events, which this module maps into error/aborted finish chunks with
  * stable codes.
  */
-import { CallId, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, isContextWindowExceededError, LlmError } from "@deepseek-ai/dsh-llm";
+import { CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, isContextWindowExceededError, LlmError } from "@deepseek-ai/dsh-llm";
 import type { FinishReason, StreamChunk, TokenUsage } from "@deepseek-ai/dsh-llm";
 import { isContextOverflow } from "@earendil-works/pi-ai";
 import type { AssistantMessage, AssistantMessageEvent, Usage as PiUsage } from "@earendil-works/pi-ai";
 import { ABORTED, INVALID_REQUEST, PI_AI_ERROR, STREAM_CLOSED, classifyProviderFailure, llmError } from "./errors.ts";
 import { isRecord } from "./guards.ts";
 import { toReplayState } from "./replay-state.ts";
+import { CallId } from "./host-compat.ts";
 
 /**
  * Map pi-ai usage into harness counts. Cache and reasoning fields appear only
