@@ -7,6 +7,7 @@
  * is rejected explicitly rather than silently ignored.
  */
 import { describe, expect, it } from "vitest";
+import type { GenerateOptions } from "@deepseek-ai/dsh-llm";
 import { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { UNSUPPORTED_OPTION } from "../src/errors.ts";
 import { requestsPath, sseHeaders, startMock } from "./helpers/mock-server.ts";
@@ -81,6 +82,68 @@ describe("supported GenerateOptions fields reach the wire", () => {
       expect(body).toContain('"temperature":0.5');
       expect(body).toContain('"max_completion_tokens":128');
       expect(body).toContain('"reasoning_effort":"medium"');
+    } finally {
+      await mock.close();
+    }
+  });
+});
+
+/**
+ * A DSH 0.2.0-rc.2 `GenerateOptions` addition the pinned rc.6 dev dependency
+ * does not declare yet: the host's session-folded tool history used for route
+ * projection. The loop-built request always carries it, so the adapter must
+ * recognise it instead of refusing the whole request.
+ */
+function withToolHistory(options: GenerateOptions) {
+  return {
+    ...options,
+    toolHistory: {
+      tools: [] as readonly never[],
+      updates: [] as readonly {
+        readonly messageId: string;
+        readonly additions: readonly never[];
+      }[],
+    },
+  };
+}
+
+describe("GenerateOptions.toolHistory", () => {
+  it("accepts the host's route-projection history instead of rejecting the request", async () => {
+    const bodies: string[] = [];
+    const mock = await startMock(
+      WIRE_NDJSON_PATH,
+      async (request, response, context) => {
+        context.setProtocol("openai-completions");
+        bodies.push(await context.body());
+        if (requestsPath(request.url, "openai-completions")) {
+          sseHeaders(response);
+          response.write(completionsTextStream(USAGE.completions));
+          response.end();
+          return;
+        }
+        response.statusCode = 404;
+        response.end("wrong path");
+      },
+    );
+    try {
+      const adapter = makeAdapter(() => [
+        catalogModelFor("openai-completions", mock.baseUrl),
+      ]);
+      const collected = await collect(
+        adapter.stream(
+          withToolHistory(
+            optionsFor(FIXTURE_MODELS["openai-completions"], {
+              messages: [userMessage("hi")],
+            }),
+          ),
+        ),
+      );
+      // Accepted, not refused: the request reaches the wire and completes.
+      expect(terminalCode(collected)).toBeUndefined();
+      expect(mock.requests).toHaveLength(1);
+      expect(bodies).toHaveLength(1);
+      // The history is a host-side projection input; it adds no wire field.
+      expect(bodies[0] ?? "").not.toContain("toolHistory");
     } finally {
       await mock.close();
     }
