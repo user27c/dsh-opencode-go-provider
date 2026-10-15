@@ -22,7 +22,7 @@
  */
 import { Context } from "@deepseek-ai/cordis";
 import { deepEqualJson, settingsNamespace } from "@deepseek-ai/dsh-settings";
-import type { SettingsNamespace, SettingsScope } from "@deepseek-ai/dsh-settings";
+import type { SettingsNamespace, SettingsProvider, SettingsScope } from "@deepseek-ai/dsh-settings";
 import type {
   AdapterRegistrationHandle,
   DirectoryRegistrationHandle,
@@ -33,6 +33,7 @@ import { join } from "node:path";
 import { BUNDLE_ROW_ID, DISPLAY_NAME, PROVIDER_ROUTE } from "./contract.ts";
 import { Config, assertServiceable } from "./config.ts";
 import type { Config as ConfigType, SectionInput } from "./config.ts";
+import { isRecord } from "./guards.ts";
 import { resolveApiKey } from "./credentials.ts";
 import { embeddedPatches } from "./catalog-loader.ts";
 import { resolveCachePath, writeCacheAtomic } from "./cache.ts";
@@ -103,6 +104,22 @@ function resolveDshHome(ctx: Context): string {
   const provided = ctx.get("opencodeGoHome");
   if (typeof provided === "string" && provided.length > 0) return provided;
   return process.env.DSH_HOME ?? join(homedir(), ".dsh");
+}
+
+/** The versioned-section face this bundle consumes from a settings service. */
+type SettingsSectionApi = Pick<SettingsProvider, "register" | "get">;
+
+/**
+ * Whether a mounted settings service exposes the versioned-section API this
+ * bundle was built against (`register` / `get`). DSH 0.2.0 ships
+ * `SettingsForms` instead, whose only plugin entry is `configure`; the
+ * capability is therefore probed at runtime, and a service that cannot serve a
+ * section is handled exactly like an absent one — the already-validated
+ * composition entry stays authoritative — instead of rejecting the mount.
+ */
+function hasSectionApi(settings: unknown): settings is SettingsSectionApi {
+  if (!isRecord(settings)) return false;
+  return typeof settings.register === "function" && typeof settings.get === "function";
 }
 
 /** Cordis plugin factory: mount the provider's reversible Host effects. */
@@ -200,7 +217,7 @@ export function apply(ctx: Context, rawConfig?: SectionInput): void {
   };
 
   const settings = ctx.get("settings");
-  if (settings !== undefined) {
+  if (hasSectionApi(settings)) {
     // A settings service is mounted: the stored section must validate BEFORE
     // any route/directory topology exists. `register` resolves the stored
     // section through the schema and the validate hook synchronously and
@@ -208,7 +225,8 @@ export function apply(ctx: Context, rawConfig?: SectionInput): void {
     // effects — no reliance on the host's eventual rollback.
     attachScope(settings.register(NS, Config, { base: entry, validate: assertServiceable }));
   } else {
-    // No settings service mounted: serve from the already-validated entry.
+    // No settings service mounted, or one owning no versioned sections:
+    // serve from the already-validated entry.
     ensureDirectory();
     ensureRegistration();
   }
@@ -225,6 +243,10 @@ export function apply(ctx: Context, rawConfig?: SectionInput): void {
       ensureRegistration();
       lifecycle.notifyConfigChanged();
     });
+    // A service owning no versioned sections has no stored section to
+    // re-judge: the validated entry stays authoritative, exactly as it does
+    // when no settings service is mounted at all.
+    if (!hasSectionApi(sctx.settings)) return;
     if (sctx.settings.get(NS) === undefined) {
       attachScope(
         sctx.settings.register(NS, Config, { base: entry, validate: assertServiceable }),
