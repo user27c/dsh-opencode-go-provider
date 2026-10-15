@@ -62,25 +62,35 @@ export function lifecycleFactsOf(
 
 /**
  * Build the control seam and provide it on the current (plugin) fiber. The
- * credentials store is context-derived: an absent service refuses writes and
- * reports unconfigured, mirroring the per-operation credential policy.
+ * credentials store is read on every call — a service mounted after this row
+ * is observed exactly as the per-operation credential policy observes it, and
+ * a still-absent service refuses writes and reports unconfigured. Snapshotting
+ * the service at mount time instead froze the seam at "unconfigured" whenever
+ * the Host composed it later, while `resolveApiKey` (which re-resolves per
+ * call) reported a usable key for the very same process.
  */
 export function mountControl(ctx: Context, deps: ControlMountDeps): ProviderControl {
-  const credentials = ctx.get("credentials");
+  const credentialsNow = () => ctx.get("credentials");
   const control = new ProviderControl({
     credentials: {
-      describe: (ref) =>
-        credentials !== undefined
+      describe: (ref) => {
+        const credentials = credentialsNow();
+        return credentials !== undefined
           ? credentials.describe(ref)
-          : Promise.resolve({ configured: false, writable: false }),
-      set: (ref, value) =>
-        credentials !== undefined
+          : Promise.resolve({ configured: false, writable: false });
+      },
+      set: (ref, value) => {
+        const credentials = credentialsNow();
+        return credentials !== undefined
           ? credentials.set(ref, value)
-          : Promise.reject(new Error("the credentials service is not mounted")),
-      unset: (ref) =>
-        credentials !== undefined
+          : Promise.reject(new Error("the credentials service is not mounted"));
+      },
+      unset: (ref) => {
+        const credentials = credentialsNow();
+        return credentials !== undefined
           ? credentials.unset(ref)
-          : Promise.reject(new Error("the credentials service is not mounted")),
+          : Promise.reject(new Error("the credentials service is not mounted"));
+      },
     },
     resolveKey: deps.resolveKey,
     currentConfig: deps.current,
