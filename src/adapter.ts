@@ -177,6 +177,13 @@ export class OpenCodeGoAdapter extends LlmAdapter {
     const piModel = toPiModel(entry);
     assertSupportedOptions(options);
     const reasoning = resolveReasoningLevel(piModel, options.reasoningEffort);
+    // A caller that already cancelled must never reach the network. pi-ai's
+    // transports answer a pre-aborted signal with an error EVENT rather than a
+    // throw (verified against 0.87.1), which would surface an already-cancelled
+    // request as a provider failure; report the abort deterministically here.
+    if (options.signal?.aborted) {
+      throw llmError("opencode-go request aborted by caller", ABORTED);
+    }
     const consumer = new AbortController();
     const upstream = options.signal === undefined ? consumer.signal : AbortSignal.any([options.signal, consumer.signal]);
     const timeoutMs = resolved.timeoutMs;

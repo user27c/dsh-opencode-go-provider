@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Protocol } from "../src/types.ts";
-import { errorResponse, expectedPath, sseHeaders, startMock } from "./helpers/mock-server.ts";
+import { errorResponse, requestsPath, sseHeaders, startMock } from "./helpers/mock-server.ts";
 import { completionsTextStream, USAGE } from "./helpers/sse-payloads.ts";
 import {
   FIXTURE_MODELS,
@@ -33,7 +33,7 @@ const PROTOCOLS: readonly Protocol[] = [
 /** A responder answering the expected path with one HTTP error status. */
 function statusResponder(protocol: Protocol, status: number) {
   return (request: IncomingMessage, response: ServerResponse): void => {
-    if (request.url === expectedPath(protocol)) {
+    if (requestsPath(request.url, protocol)) {
       errorResponse(response, status, protocol, "provider refused the request");
       return;
     }
@@ -173,7 +173,7 @@ describe("malformed stream discipline", () => {
     for (const protocol of PROTOCOLS) {
       const mock = await startMock(WIRE_NDJSON_PATH, wireProtocol(protocol, (request, response) => {
         sseHeaders(response);
-        if (request.url === expectedPath(protocol)) {
+        if (requestsPath(request.url, protocol)) {
           // A valid start then an abrupt close with no terminal event.
           const head =
             protocol === "anthropic-messages"

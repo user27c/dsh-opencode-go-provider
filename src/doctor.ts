@@ -26,6 +26,14 @@ import type { CatalogModel } from "./types.ts";
 /** Deadline code stamped onto the doctor's TimeoutReason. */
 export const DOCTOR_DEADLINE_CODE = "OPENCODE_GO_DOCTOR_DEADLINE" as const;
 
+/**
+ * The catalog base paths the live `/models` list is served from. `/zen/go/v1`
+ * is the original gateway root; opencode migrated the Go gateway to
+ * `/inference/go` (models.dev advertises the new spelling), so both are
+ * accepted and each yields its own `.../v1/models` endpoint.
+ */
+const LIVE_ENDPOINT_ROOTS = ["/zen/go/v1", "/inference/go/v1"] as const;
+
 /** Every typed failure a doctor attempt can produce. */
 export const DOCTOR_FAILURE_CODES = [
   "MISSING_CREDENTIAL",
@@ -95,10 +103,12 @@ function statusFailure(status: number): DoctorFailureCode {
 
 /**
  * Derive the live /models endpoint from the validated catalog: every candidate
- * base URL is re-validated, and only a pathname EXACTLY `/zen/go/v1` (after
- * URL canonicalization) yields the exact `https://opencode.ai/zen/go/v1/models`
- * endpoint. A sibling path like `/zen/go/rogue/v1` is never accepted.
- * `undefined` means no usable endpoint exists in the current catalog.
+ * base URL is re-validated, and only a pathname EXACTLY `/zen/go/v1` or
+ * `/inference/go/v1` (after URL canonicalization) yields the corresponding
+ * `.../v1/models` endpoint — the migrated spelling opencode now serves, and
+ * the original one for a catalog that still carries it. A sibling path like
+ * `/zen/go/rogue/v1` is never accepted. `undefined` means no usable endpoint
+ * exists in the current catalog.
  */
 export function deriveLiveEndpoint(models: readonly CatalogModel[]): string | undefined {
   for (const model of models) {
@@ -110,8 +120,12 @@ export function deriveLiveEndpoint(models: readonly CatalogModel[]): string | un
     } catch {
       continue;
     }
-    if (url.pathname !== "/zen/go/v1") continue;
-    return "https://opencode.ai/zen/go/v1/models";
+    if (!LIVE_ENDPOINT_ROOTS.some((root) => url.pathname === root)) continue;
+    // Built through the URL API (never string concatenation) from the base
+    // that was just validated, so the endpoint follows the spelling the
+    // catalog actually carries.
+    url.pathname = `${url.pathname}/models`;
+    return url.href;
   }
   return undefined;
 }

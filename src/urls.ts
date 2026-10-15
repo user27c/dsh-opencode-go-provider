@@ -2,14 +2,27 @@
  * OpenCode Go base URL boundary.
  *
  * Every base URL this route ever sends a request (or a credential) to must be
- * HTTPS on exactly `opencode.ai` under the `/zen/go` endpoint family, with no
- * userinfo, query or hash. Anything else — http, lookalike hosts, localhost,
- * IPs, protocol-relative URLs, foreign paths — fails closed so a malicious
+ * HTTPS on exactly `opencode.ai` under a Go gateway endpoint family — the
+ * original `/zen/go` or the migrated `/inference/go` — with no userinfo, query
+ * or hash. Anything else — http, lookalike hosts, localhost, IPs,
+ * protocol-relative URLs, foreign paths — fails closed so a malicious
  * metadata record can never become a request target.
  */
 import { isString } from "./guards.ts";
 
 const ALLOWED_HOST = "opencode.ai" as const;
+
+/**
+ * The Go inference gateway roots opencode serves. `/zen/go` is the original
+ * spelling; models.dev now advertises the migrated `/inference/go`, so both are
+ * accepted (rejecting the new one fails every record with MODELS_DEV_PARSE).
+ */
+const GATEWAY_ROOTS = ["/zen/go", "/inference/go"] as const;
+
+/** Whether `pathname` sits exactly on one of the gateway roots. */
+function isGatewayPath(pathname: string): boolean {
+  return GATEWAY_ROOTS.some((root) => pathname === root || pathname.startsWith(`${root}/`));
+}
 
 /**
  * Validate a base URL against the OpenCode Go endpoint boundary and return
@@ -27,7 +40,7 @@ export function parseBaseUrl(value: unknown): string | undefined {
   if (url.username !== "" || url.password !== "") return undefined;
   if (url.search !== "" || url.hash !== "") return undefined;
   if (url.hostname !== ALLOWED_HOST) return undefined;
-  if (url.pathname !== "/zen/go" && !url.pathname.startsWith("/zen/go/")) return undefined;
+  if (!isGatewayPath(url.pathname)) return undefined;
   return url.href;
 }
 

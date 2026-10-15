@@ -46,6 +46,25 @@ describe("parseBaseUrl", () => {
     expect(parseBaseUrl("https://opencode.ai/zen/go#frag")).toBeUndefined();
   });
 
+  it("accepts the migrated /inference/go gateway root", () => {
+    // Given: opencode moved the Go gateway from /zen/go to /inference/go and
+    // models.dev now advertises the new spelling.
+    // When: both spellings are validated.
+    // Then: each passes and round-trips canonically, so reconciliation stops
+    // failing with MODELS_DEV_PARSE and new models are picked up again.
+    expect(parseBaseUrl("https://opencode.ai/inference/go")).toBe("https://opencode.ai/inference/go");
+    expect(parseBaseUrl("https://opencode.ai/inference/go/v1")).toBe("https://opencode.ai/inference/go/v1");
+  });
+
+  it("still rejects paths that only resemble the gateway roots", () => {
+    // Given: near-miss paths around both gateway spellings.
+    // Then: none of them pass the boundary.
+    expect(parseBaseUrl("https://opencode.ai/inference")).toBeUndefined();
+    expect(parseBaseUrl("https://opencode.ai/inference/gopher")).toBeUndefined();
+    expect(parseBaseUrl("https://opencode.ai/zen/gopher")).toBeUndefined();
+    expect(parseBaseUrl("https://opencode.ai/inference/go-zen")).toBeUndefined();
+  });
+
   it("rejects non-string values", () => {
     // Given: non-string api/baseUrl values.
     expect(parseBaseUrl(42)).toBeUndefined();

@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { UNSUPPORTED_OPTION } from "../src/errors.ts";
-import { expectedPath, sseHeaders, startMock } from "./helpers/mock-server.ts";
+import { requestsPath, sseHeaders, startMock } from "./helpers/mock-server.ts";
 import { completionsTextStream, USAGE } from "./helpers/sse-payloads.ts";
 import {
   FIXTURE_MODELS,
@@ -52,7 +52,7 @@ describe("supported GenerateOptions fields reach the wire", () => {
     const mock = await startMock(WIRE_NDJSON_PATH, async (request, response, context) => {
       context.setProtocol("openai-completions");
       bodies.push(await context.body());
-      if (request.url === expectedPath("openai-completions")) {
+      if (requestsPath(request.url, "openai-completions")) {
         sseHeaders(response);
         response.write(completionsTextStream(USAGE.completions));
         response.end();

@@ -1,4 +1,4 @@
-import { ClientContext } from "@deepseek-ai/dsh-client-runtime/client";
+import { Context } from "@deepseek-ai/cordis";
 //#region src/contract.d.ts
 /** DSH credentials environment variable resolved at operation time. */
 declare const API_KEY_ENV: "OPENCODE_GO_API_KEY";
@@ -125,7 +125,7 @@ declare const inject: readonly ["slots", "locale"];
 /** Locale namespace owning this card's copy. */
 declare const LOCALE_NS: "settings.opencode-go";
 /** Browser-plugin registration: locale copy + the Connect card slot. */
-declare function apply(ctx: ClientContext): void;
+declare function apply(ctx: Context): void;
 interface ClientContract {
   readonly name: typeof name;
   readonly providerRoute: typeof PROVIDER_ROUTE;

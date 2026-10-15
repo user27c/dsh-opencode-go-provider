@@ -229,6 +229,22 @@ export function expectedPath(protocol: Protocol): string {
   }
 }
 
+/**
+ * Whether an incoming request URL addresses one protocol's endpoint. The query
+ * string is deliberately not part of the endpoint identity: pi-ai's
+ * anthropic-messages transport appends its beta marker since 0.87.1
+ * (`/v1/messages?beta=true`), so a fixture comparing the raw URL verbatim
+ * routes every anthropic request into its own 404 branch.
+ */
+export function requestsPath(url: string | undefined, protocol: Protocol): boolean {
+  if (url === undefined) return false;
+  try {
+    return new URL(url, "http://mock.local").pathname === expectedPath(protocol);
+  } catch {
+    return false;
+  }
+}
+
 /** A status-code error response with a JSON error body (as the SDKs parse). */
 export function errorResponse(
   response: ServerResponse,

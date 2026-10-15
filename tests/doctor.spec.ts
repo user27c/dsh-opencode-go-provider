@@ -150,6 +150,37 @@ describe("deriveLiveEndpoint", () => {
     expect(deriveLiveEndpoint(exact)).toBe("https://opencode.ai/zen/go/v1/models");
   });
 
+  it("derives the migrated /inference/go endpoint exactly like the /zen/go one", () => {
+    // Given: the same entry under both gateway spellings opencode ships.
+    const zen: readonly CatalogModel[] = [
+      { id: "exact", name: "Exact", provider: "opencode-go", protocol: "openai-completions", baseUrl: "https://opencode.ai/zen/go/v1", contextWindow: 1, maxTokens: 1, reasoning: false },
+    ];
+    const inference: readonly CatalogModel[] = [
+      { id: "exact", name: "Exact", provider: "opencode-go", protocol: "openai-completions", baseUrl: "https://opencode.ai/inference/go/v1", contextWindow: 1, maxTokens: 1, reasoning: false },
+    ];
+    // When: the live endpoint is derived from each.
+    const zenEndpoint = deriveLiveEndpoint(zen);
+    const inferenceEndpoint = deriveLiveEndpoint(inference);
+    // Then: swapping the gateway root in the /zen/go endpoint yields the
+    // migrated endpoint, so the doctor keeps working after the reconciler
+    // adopts upstream's new provider.api base URL.
+    expect(inferenceEndpoint).toBe("https://opencode.ai/inference/go/v1/models");
+    expect(zenEndpoint?.replace("/zen/go", "/inference/go")).toBe(inferenceEndpoint);
+  });
+
+  it("never accepts a sibling of the migrated gateway root", () => {
+    // Given: a lookalike path and a trailing slash under the migrated spelling.
+    const rogue: readonly CatalogModel[] = [
+      { id: "rogue", name: "Rogue", provider: "opencode-go", protocol: "openai-completions", baseUrl: "https://opencode.ai/inference/go/rogue/v1", contextWindow: 1, maxTokens: 1, reasoning: false },
+    ];
+    const trailingSlash: readonly CatalogModel[] = [
+      { id: "ts", name: "TS", provider: "opencode-go", protocol: "openai-completions", baseUrl: "https://opencode.ai/inference/go/v1/", contextWindow: 1, maxTokens: 1, reasoning: false },
+    ];
+    // Then: neither yields a live endpoint.
+    expect(deriveLiveEndpoint(rogue)).toBeUndefined();
+    expect(deriveLiveEndpoint(trailingSlash)).toBeUndefined();
+  });
+
   it("a rogue /zen/go/rogue/v1 catalog never receives Authorization (zero fetch)", async () => {
     const fetchPlan = makeDoctorFetch({ status: 200, body: { data: [] } });
     const rogue: readonly CatalogModel[] = [

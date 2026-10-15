@@ -12,7 +12,7 @@ import { CallId, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, isContextWin
 import type { FinishReason, StreamChunk, TokenUsage } from "@deepseek-ai/dsh-llm";
 import { isContextOverflow } from "@earendil-works/pi-ai";
 import type { AssistantMessage, AssistantMessageEvent, Usage as PiUsage } from "@earendil-works/pi-ai";
-import { ABORTED, INVALID_REQUEST, STREAM_CLOSED, classifyProviderFailure, llmError } from "./errors.ts";
+import { ABORTED, INVALID_REQUEST, PI_AI_ERROR, STREAM_CLOSED, classifyProviderFailure, llmError } from "./errors.ts";
 import { isRecord } from "./guards.ts";
 import { toReplayState } from "./replay-state.ts";
 
@@ -36,7 +36,8 @@ export function mapUsage(usage: PiUsage): TokenUsage {
  * Map a terminal pi-ai event to the harness finish reason. Recognized error
  * text, `stop` usage above `contextWindow`, and zero-output `length` usage
  * that fills the window map to `CONTEXT_WINDOW_EXCEEDED`; a `stop` with no
- * content blocks maps to an `EMPTY_RESPONSE` error.
+ * content blocks maps to an `EMPTY_RESPONSE` error, while terminal `pending`
+ * and `deferred` states map to non-retryable provider failures.
  * @param message - the assistant message carried by the `done` or `error` event.
  * @param contextWindow - resolved catalog capacity for usage-based overflow detection.
  * @returns the mapped harness reason.
@@ -72,6 +73,28 @@ export function mapFinishReason(message: AssistantMessage, contextWindow?: numbe
       return { kind: "max-tokens" };
     case "toolUse":
       return { kind: "tool-calls" };
+    case "pending":
+      // A terminal `pending` state means the turn never settled. pi-ai's own
+      // DSH adapter maps it to a non-retryable provider failure, and so does
+      // this route: the harness has nothing to resume.
+      return {
+        kind: "error",
+        failure: {
+          message: `pi-ai stream for model "${message.model}" ended pending`,
+          code: PI_AI_ERROR,
+        },
+      };
+    case "deferred":
+      // `deferred` only appears when a caller asks for an asynchronous response
+      // handle (`options.deferred`); this route never does, so a deferred
+      // response has no harness representation.
+      return {
+        kind: "error",
+        failure: {
+          message: `pi-ai deferred response for model "${message.model}" is not supported`,
+          code: PI_AI_ERROR,
+        },
+      };
     case "aborted":
       return {
         kind: "aborted",

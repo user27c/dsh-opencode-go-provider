@@ -7,7 +7,7 @@
  * validated structurally on the way back in, and every field is narrowed
  * without casts before it is handed to pi-ai.
  */
-import type { Api, AssistantMessage } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, JsonObject, JsonValue } from "@earendil-works/pi-ai";
 import { LlmError } from "@deepseek-ai/dsh-llm";
 import { INVALID_REPLAY_STATE } from "./errors.ts";
 import { isRecord } from "./guards.ts";
@@ -36,18 +36,42 @@ export interface OpenCodeGoReplayState {
 }
 
 /**
+ * Whether a value sits in pi-ai's JSON value domain. `JSON.parse` can only
+ * produce values in this domain, so the traversal is total for parsed input —
+ * it exists to hand pi-ai a `JsonObject` narrowed without a cast.
+ */
+function isJsonValue(value: unknown): value is JsonValue {
+  if (value === null) return true;
+  switch (typeof value) {
+    case "string":
+    case "number":
+    case "boolean":
+      return true;
+    case "object":
+      return Array.isArray(value) ? value.every(isJsonValue) : Object.values(value).every(isJsonValue);
+    default:
+      return false;
+  }
+}
+
+/** Whether a parsed value is a JSON object (arrays, null and primitives are not). */
+function isJsonObject(value: unknown): value is JsonObject {
+  return isRecord(value) && Object.values(value).every(isJsonValue);
+}
+
+/**
  * Parse durable tool-call argument JSON. Malformed JSON or a value that is not
  * a plain object (array, null, primitive) is a broken durable history and
  * fails with `INVALID_REPLAY_STATE` — never silently replaced by {}.
  */
-export function parseArguments(raw: string): Record<string, unknown> {
+export function parseArguments(raw: string): JsonObject {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
     return invalidReplay("tool-call arguments are not valid JSON");
   }
-  if (!isRecord(parsed)) {
+  if (!isJsonObject(parsed)) {
     return invalidReplay("tool-call arguments must be a JSON object");
   }
   return parsed;

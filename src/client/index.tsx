@@ -4,11 +4,14 @@
  * `apply` rides the browser-plugin fiber: the locale dictionaries are
  * registered under `settings.opencode-go`, and the card is contributed to the
  * `settings.plugin.item` slot with the fetch-backed control remote — the same
- * registration shape the shipped dsh-codex-connect browser half uses against
- * the public `dsh-client-runtime`/`dsh-client-locale`/`dsh-client-ui-slots`
- * services. Fiber disposal removes both registrations.
+ * registration shape the shipped dsh-codex-connect browser half uses. The
+ * client context itself is Cordis' `Context` (DSH 0.2.0 moved it there from
+ * the retired `dsh-client-runtime` bundle); the remaining type-only imports
+ * carry the service augmentations this bundle consumes. Fiber disposal removes
+ * both registrations.
  */
-import type { ClientContext } from "@deepseek-ai/dsh-client-runtime/client";
+import type { Context as ClientContext } from "@deepseek-ai/cordis";
+import type {} from "@deepseek-ai/dsh-client-runtime/client";
 import type {} from "@deepseek-ai/dsh-client-ui-settings-plugins/client";
 import type {} from "@deepseek-ai/dsh-client-locale/client";
 import type {} from "@deepseek-ai/dsh-client-ui-slots";

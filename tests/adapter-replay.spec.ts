@@ -14,7 +14,7 @@ import { CallId, createAssistantMessage, createToolResultMessage } from "@deepse
 import { INVALID_REPLAY_STATE, INVALID_REQUEST } from "../src/errors.ts";
 import { isRecord } from "../src/guards.ts";
 import type { Protocol } from "../src/types.ts";
-import { expectedPath, sseHeaders, startMock } from "./helpers/mock-server.ts";
+import { requestsPath, sseHeaders, startMock } from "./helpers/mock-server.ts";
 import {
   anthropicThinkingStream,
   anthropicToolStream,
@@ -79,7 +79,7 @@ async function recordingMock(protocol: Protocol, body: string): Promise<{
   const mock = await startMock(WIRE_NDJSON_PATH, async (request, response, context) => {
     context.setProtocol(protocol);
     bodies.push(await context.body());
-    if (request.url === expectedPath(protocol)) {
+    if (requestsPath(request.url, protocol)) {
       sseHeaders(response);
       response.write(body);
       response.end();

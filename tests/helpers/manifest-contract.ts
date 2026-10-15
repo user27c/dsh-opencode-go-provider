@@ -20,7 +20,6 @@ export const PACKAGE_MANAGER = "pnpm@11.7.0";
 export const BUNDLE_ROW_ID = "llm-opencode-go";
 
 export const REQUIRED_CLIENT_INJECT = [
-  "@deepseek-ai/dsh-client-runtime",
   "@deepseek-ai/dsh-client-ui-settings",
   "@deepseek-ai/dsh-client-ui-settings-plugins",
   "@deepseek-ai/dsh-client-locale",

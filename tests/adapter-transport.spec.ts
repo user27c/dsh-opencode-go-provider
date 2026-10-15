@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Protocol } from "../src/types.ts";
-import { SSE_DONE, expectedPath, sseData, sseHeaders, startMock } from "./helpers/mock-server.ts";
+import { SSE_DONE, requestsPath, sseData, sseHeaders, startMock } from "./helpers/mock-server.ts";
 import { anthropicTextStream, completionsTextStream, responsesTextStream, USAGE } from "./helpers/sse-payloads.ts";
 import {
   FIXTURE_MODELS,
@@ -35,7 +35,7 @@ const PROTOCOLS: readonly Protocol[] = [
 function happyResponder(protocol: Protocol, base: string) {
   return (request: IncomingMessage, response: ServerResponse): void => {
     sseHeaders(response);
-    if (request.url === expectedPath(protocol)) {
+    if (requestsPath(request.url, protocol)) {
       response.write(base);
       response.end();
       return;
@@ -68,7 +68,7 @@ describe("transport selection from catalog metadata", () => {
         );
         // Then: exactly one request hit the transport's own path and it finished cleanly.
         expect(mock.requests).toHaveLength(1);
-        expect(mock.requests[0]?.path).toBe(expectedPath(protocol));
+        expect(requestsPath(mock.requests[0]?.path, protocol)).toBe(true);
         expect(finishKind(collected)).toBe("stop");
         expect(terminalCode(collected)).toBeUndefined();
       } finally {
@@ -90,7 +90,7 @@ describe("transport selection from catalog metadata", () => {
         );
         // Then: exactly one request to the expected path, one terminal error, no fallback.
         expect(mock.requests).toHaveLength(1);
-        expect(mock.requests[0]?.path).toBe(expectedPath(protocol));
+        expect(requestsPath(mock.requests[0]?.path, protocol)).toBe(true);
         expect(finishKind(collected)).toBe("error");
         expect(terminalCode(collected)).toBeDefined();
       } finally {
@@ -124,7 +124,7 @@ describe("transport selection from catalog metadata", () => {
       );
       // Then: only the anthropic path was tried, once, and it failed terminally.
       expect(mock.requests).toHaveLength(1);
-      expect(mock.requests[0]?.path).toBe("/v1/messages");
+      expect(requestsPath(mock.requests[0]?.path, "anthropic-messages")).toBe(true);
       expect(finishKind(collected)).toBe("error");
       expect(terminalCode(collected)).toBeDefined();
     } finally {

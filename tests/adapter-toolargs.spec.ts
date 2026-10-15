@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { INVALID_REQUEST } from "../src/errors.ts";
-import { expectedPath, sseData, sseHeaders, startMock } from "./helpers/mock-server.ts";
+import { requestsPath, sseData, sseHeaders, startMock } from "./helpers/mock-server.ts";
 import { completionsChunk } from "./helpers/sse-payloads.ts";
 import {
   FIXTURE_MODELS,
@@ -33,7 +33,7 @@ const RAW_ARGUMENTS = '{"city" : "Bei\\njing", "count": 1e3, "esc": "\\u00e9", "
 function rawToolResponder(fragments: readonly string[]) {
   return (request: IncomingMessage, response: ServerResponse): void => {
     sseHeaders(response);
-    if (request.url === expectedPath("openai-completions")) {
+    if (requestsPath(request.url, "openai-completions")) {
       for (const fragment of fragments) {
         response.write(completionsChunk({ toolCalls: [{ index: 0, arguments: fragment }] }));
       }
@@ -84,7 +84,7 @@ describe("lossless tool-call arguments", () => {
     const mock = await startMock(WIRE_NDJSON_PATH, (request, response, context) => {
       context.setProtocol("anthropic-messages");
       sseHeaders(response);
-      if (request.url === expectedPath("anthropic-messages")) {
+      if (requestsPath(request.url, "anthropic-messages")) {
         const ev = (name: string, payload: unknown): string => `event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`;
         response.write(ev("message_start", { type: "message_start", message: { id: "m1", type: "message", role: "assistant", model: "mock", content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } } }));
         response.write(ev("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "toolu_1", name: "get_weather", input: {} } }));

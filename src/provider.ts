@@ -95,8 +95,29 @@ function toThinkingLevelMap(
   } as Model<Protocol>["thinkingLevelMap"];
 }
 
+/**
+ * pi-ai compatibility flags for one catalog entry's wire protocol.
+ *
+ * The Go gateway serves Anthropic Messages routes over the adaptive-thinking
+ * transport: `thinking.type: "enabled"` (budget based) is rejected with
+ * `invalid_request_error` ("... is not supported for this model. Use
+ * `thinking.type.adaptive` and `output_config.effort` ...") while
+ * `thinking.type: "adaptive"` plus `output_config.effort` is accepted.
+ * Verified against the live gateway with an `x-opencode-session` header:
+ * claude-haiku-5-5, qwen3.8-flash and qwen3.8-max hard-fail on "enabled";
+ * minimax-m2.7, minimax-m3 and qwen3.7-plus accept both encodings. Forcing
+ * adaptive for every Anthropic Messages route therefore keeps the budget-based
+ * models working while making the adaptive-only ones reachable again.
+ */
+function toPiCompat(model: CatalogModel): Model<Protocol>["compat"] {
+  if (model.protocol !== "anthropic-messages") return undefined;
+  return { forceAdaptiveThinking: true };
+}
+
 /** Project one embedded catalog entry into the pi-ai model vocabulary. */
 export function toPiModel(model: CatalogModel): Model<Protocol> {
+  const thinkingLevelMap = toThinkingLevelMap(model);
+  const compat = toPiCompat(model);
   return {
     id: model.id,
     name: model.name,
@@ -104,9 +125,8 @@ export function toPiModel(model: CatalogModel): Model<Protocol> {
     provider: PROVIDER_ROUTE,
     baseUrl: model.baseUrl,
     reasoning: model.reasoning,
-    ...(toThinkingLevelMap(model) === undefined
-      ? {}
-      : { thinkingLevelMap: toThinkingLevelMap(model) }),
+    ...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
+    ...(compat === undefined ? {} : { compat }),
     input: toPiInput(model.input),
     cost: toPiCost(model.cost),
     contextWindow: model.contextWindow,

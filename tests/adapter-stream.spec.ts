@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Protocol } from "../src/types.ts";
-import { expectedPath, sseHeaders, startMock } from "./helpers/mock-server.ts";
+import { requestsPath, sseHeaders, startMock } from "./helpers/mock-server.ts";
 import {
   anthropicTextStream,
   anthropicToolStream,
@@ -36,7 +36,7 @@ import {
 function streamBody(protocol: Protocol, body: string) {
   return (request: IncomingMessage, response: ServerResponse): void => {
     sseHeaders(response);
-    if (request.url !== expectedPath(protocol)) {
+    if (!requestsPath(request.url, protocol)) {
       response.statusCode = 404;
       response.end("wrong path");
       return;

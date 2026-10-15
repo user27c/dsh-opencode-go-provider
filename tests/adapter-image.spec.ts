@@ -13,7 +13,7 @@ import { AttachmentId, AttachmentStore } from "@deepseek-ai/dsh-attachment";
 import type { ImageAttachmentRef, ImageAttachmentLimits, SaveImageAttachment, StoredImageAttachment } from "@deepseek-ai/dsh-attachment";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import type { Protocol } from "../src/types.ts";
-import { expectedPath, sseHeaders, startMock } from "./helpers/mock-server.ts";
+import { requestsPath, sseHeaders, startMock } from "./helpers/mock-server.ts";
 import { anthropicTextStream, completionsTextStream, responsesTextStream, USAGE } from "./helpers/sse-payloads.ts";
 import { WIRE_NDJSON_PATH, collect, catalogModelFor, finishKind, makeAdapter, optionsFor, terminalCode } from "./helpers/adapter-fixtures.ts";
 
@@ -74,7 +74,7 @@ function bodyMock(protocol: Protocol, body: string) {
     const mock = await startMock(WIRE_NDJSON_PATH, async (request, response, context) => {
       context.setProtocol(protocol);
       bodies.push(await context.body());
-      if (request.url === expectedPath(protocol)) {
+      if (requestsPath(request.url, protocol)) {
         sseHeaders(response);
         response.write(body);
         response.end();
