@@ -149,3 +149,48 @@ describe("GenerateOptions.toolHistory", () => {
     }
   });
 });
+
+
+/**
+ * pi-ai 0.87.1 requires the OpenCode gateways to be told the conversation: the
+ * `x-opencode-session` header, derived from `GenerateOptions.sessionId`, is
+ * what makes the Go gateway route the request. pi-ai ships
+ * `withOpenCodeSessionHeader` for exactly this; a provider that bypasses its
+ * `opencodeGoProvider` factory (this adapter builds its own catalog-backed
+ * provider) must apply it itself or every request answers 400 MissingSessionID.
+ */
+const SESSION_ID = "sess-t11-header-probe" as NonNullable<GenerateOptions["sessionId"]>;
+
+describe("OpenCode per-conversation routing header", () => {
+  it("sends x-opencode-session from options.sessionId", async () => {
+    const seen: (string | undefined)[] = [];
+    const mock = await startMock(WIRE_NDJSON_PATH, async (request, response, context) => {
+      context.setProtocol("openai-completions");
+      const raw = request.headers["x-opencode-session"];
+      seen.push(Array.isArray(raw) ? raw[0] : raw);
+      if (requestsPath(request.url, "openai-completions")) {
+        sseHeaders(response);
+        response.write(completionsTextStream(USAGE.completions));
+        response.end();
+        return;
+      }
+      response.statusCode = 404;
+      response.end("wrong path");
+    });
+    try {
+      const adapter = makeAdapter(() => [catalogModelFor("openai-completions", mock.baseUrl)]);
+      const collected = await collect(
+        adapter.stream({
+          ...optionsFor(FIXTURE_MODELS["openai-completions"], {
+            sessionId: SESSION_ID,
+            messages: [userMessage("hi")],
+          }),
+        }),
+      );
+      expect(terminalCode(collected)).toBeUndefined();
+      expect(seen).toEqual([SESSION_ID]);
+    } finally {
+      await mock.close();
+    }
+  });
+});

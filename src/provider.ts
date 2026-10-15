@@ -6,6 +6,12 @@
  * table, so a model reaches exactly the transport its catalog metadata names —
  * no id prefixes, no provider-name heuristics, no endpoint probing.
  *
+ * Every protocol is wrapped with pi-ai's `withOpenCodeSessionHeader`: the
+ * OpenCode gateways require the per-conversation `x-opencode-session` header
+ * (without it they answer 400 MissingSessionID), and this adapter builds its
+ * own catalog-backed provider instead of using pi-ai's `opencodeGoProvider`
+ * factory, so the wrapper is applied here.
+ *
  * Credentials never enter this module's storage. The harness resolves the
  * route's key through its own seam and hands it over as a per-request stream
  * option, which pi-ai treats as the highest-priority auth override.
@@ -16,15 +22,16 @@ import type { ProviderStreams } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
+import { withOpenCodeSessionHeader } from "@earendil-works/pi-ai/providers/opencode-headers";
 import { DISPLAY_NAME, PROVIDER_ROUTE } from "./contract.ts";
 import { UNSUPPORTED_PROTOCOL, llmError } from "./errors.ts";
 import type { CatalogModel, ModalityLiteral, Protocol } from "./types.ts";
 
 /** The one protocol table: catalog `api` values to pi-ai API implementations. */
 const PROTOCOLS: Readonly<Record<Protocol, ProviderStreams>> = {
-  "openai-completions": openAICompletionsApi(),
-  "openai-responses": openAIResponsesApi(),
-  "anthropic-messages": anthropicMessagesApi(),
+  "openai-completions": withOpenCodeSessionHeader(openAICompletionsApi()),
+  "openai-responses": withOpenCodeSessionHeader(openAIResponsesApi()),
+  "anthropic-messages": withOpenCodeSessionHeader(anthropicMessagesApi()),
 };
 
 /** Zero rates for a catalog entry that carries no cost metadata. */
