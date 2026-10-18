@@ -2,7 +2,7 @@
 # paths only; never needed by the openai/anthropic transports this bundle uses).
 allowBuilds:
   '@google/genai': false
-  esbuild: set this to true or false
+  esbuild: false
   protobufjs: false
 # DSH rc.6 Host satisfies the provider's peerDependencies at install time.
 # Do not auto-install peers into this repository's own node_modules during
@@ -20,3 +20,25 @@ minimumReleaseAgeExclude:
   - '@deepseek-ai/dsh-attachment@0.1.0-rc.6'
   - '@deepseek-ai/dsh-brand@0.1.0-rc.6'
   - '@deepseek-ai/dsh-invariants@0.1.0-rc.6'
+  - '@deepseek-ai/dsh-api-remotes@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-atomic-write@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-attachment@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-brand@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-client-connection@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-client-locale@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-client-ui-primitives@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-client-ui-settings-plugins@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-client-ui-settings@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-client-ui-slots@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-config-editor@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-credentials@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-deque@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-host-webserver@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-launch-environment@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-llm@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-settings@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-timeout@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-typert-protocol@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-util-crypto@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-util-values@0.2.1-rc.2'
+  - '@deepseek-ai/dsh-client-store@0.2.1-rc.2'

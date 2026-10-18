@@ -290,19 +290,19 @@ interface ResolvedConfig {
  * {@link Config} (defaults materialized). Unknown keys are preserved by
  * schemastery's object merge and refused by {@link assertServiceable}.
  */
-declare const Config: z<Schemastery.ObjectS<{
-  apiKeyEnv: z<string, string>;
-  refreshMs: z<number, number>;
-  freshnessMs: z<number, number>;
-  timeoutMs: z<number, number>;
-  graceMs: z<number, number>;
-}>, Schemastery.ObjectT<{
-  apiKeyEnv: z<string, string>;
-  refreshMs: z<number, number>;
-  freshnessMs: z<number, number>;
-  timeoutMs: z<number, number>;
-  graceMs: z<number, number>;
-}>>;
+declare const Config: z<Schemastery.ObjectS<NoInfer<{
+  apiKeyEnv: z<string, string, "defined">;
+  refreshMs: z<number, number, "defined">;
+  freshnessMs: z<number, number, "defined">;
+  timeoutMs: z<number, number, "defined">;
+  graceMs: z<number, number, "defined">;
+}>>, Schemastery.ObjectT<NoInfer<{
+  apiKeyEnv: z<string, string, "defined">;
+  refreshMs: z<number, number, "defined">;
+  freshnessMs: z<number, number, "defined">;
+  timeoutMs: z<number, number, "defined">;
+  graceMs: z<number, number, "defined">;
+}>>, "plain">;
 /**
  * Refuse a resolved section this provider could not act on. Registered as the
  * settings namespace's validator, so an unserviceable section is refused where
