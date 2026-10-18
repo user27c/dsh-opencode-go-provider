@@ -3,8 +3,10 @@
  *
  * `apply` rides the browser-plugin fiber: the locale dictionaries are
  * registered under `settings.opencode-go`, and the card is contributed to the
- * `settings.plugin.item` slot with the fetch-backed control remote — the same
- * registration shape the shipped dsh-codex-connect browser half uses. The
+ * `settings.plugins.tab` slot (the Plugins settings page; DSH 0.2.1 replaced
+ * the old `settings.plugin.item` keyed slot) with the fetch-backed control
+ * remote — the same registration shape the shipped
+ * dsh-client-ui-settings-plugin-inventory tab uses. The
  * client context itself is Cordis' `Context` (DSH 0.2.0 moved it there from
  * the retired `dsh-client-runtime` bundle); the remaining type-only imports
  * carry the service augmentations this bundle consumes. Fiber disposal removes
@@ -70,12 +72,14 @@ export function apply(ctx: ClientContext): void {
   );
   const t = ctx.locale.bind(LOCALE_NS);
   const remote = createConnectRemote();
-  ctx.slots.inject("settings.plugin.item", () =>
+  ctx.slots.inject("settings.plugins.tab", () =>
     ctx.slots.register(
       {
-        name: "settings.plugin.item",
-        key: BUNDLE_ROW_ID,
+        name: "settings.plugins.tab",
+        id: BUNDLE_ROW_ID,
         order: 30,
+        label: () => t("title"),
+        locale: LOCALE_NS,
         inject: (): ConnectCardInjected => ({ t, remote }),
       },
       ConnectCard,
