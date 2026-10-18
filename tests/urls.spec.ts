@@ -25,7 +25,9 @@ describe("parseBaseUrl", () => {
     // Then: every one is rejected.
     expect(parseBaseUrl("http://opencode.ai/zen/go")).toBeUndefined();
     expect(parseBaseUrl("//opencode.ai/zen/go")).toBeUndefined();
-    expect(parseBaseUrl("https://user:pass@opencode.ai/zen/go")).toBeUndefined();
+    expect(
+      parseBaseUrl("https://user:pass@opencode.ai/zen/go"),
+    ).toBeUndefined();
     expect(parseBaseUrl("https://user@opencode.ai/zen/go")).toBeUndefined();
   });
 
@@ -42,7 +44,9 @@ describe("parseBaseUrl", () => {
 
   it("rejects query strings and hash fragments", () => {
     // Given: URLs carrying query or fragment.
-    expect(parseBaseUrl("https://opencode.ai/zen/go?redirect=evil")).toBeUndefined();
+    expect(
+      parseBaseUrl("https://opencode.ai/zen/go?redirect=evil"),
+    ).toBeUndefined();
     expect(parseBaseUrl("https://opencode.ai/zen/go#frag")).toBeUndefined();
   });
 
@@ -52,17 +56,25 @@ describe("parseBaseUrl", () => {
     // When: both spellings are validated.
     // Then: each passes and round-trips canonically, so reconciliation stops
     // failing with MODELS_DEV_PARSE and new models are picked up again.
-    expect(parseBaseUrl("https://opencode.ai/inference/go")).toBe("https://opencode.ai/inference/go");
-    expect(parseBaseUrl("https://opencode.ai/inference/go/v1")).toBe("https://opencode.ai/inference/go/v1");
+    expect(parseBaseUrl("https://opencode.ai/inference/go")).toBe(
+      "https://opencode.ai/inference/go",
+    );
+    expect(parseBaseUrl("https://opencode.ai/inference/go/v1")).toBe(
+      "https://opencode.ai/inference/go/v1",
+    );
   });
 
   it("still rejects paths that only resemble the gateway roots", () => {
     // Given: near-miss paths around both gateway spellings.
     // Then: none of them pass the boundary.
     expect(parseBaseUrl("https://opencode.ai/inference")).toBeUndefined();
-    expect(parseBaseUrl("https://opencode.ai/inference/gopher")).toBeUndefined();
+    expect(
+      parseBaseUrl("https://opencode.ai/inference/gopher"),
+    ).toBeUndefined();
     expect(parseBaseUrl("https://opencode.ai/zen/gopher")).toBeUndefined();
-    expect(parseBaseUrl("https://opencode.ai/inference/go-zen")).toBeUndefined();
+    expect(
+      parseBaseUrl("https://opencode.ai/inference/go-zen"),
+    ).toBeUndefined();
   });
 
   it("rejects non-string values", () => {
@@ -74,19 +86,35 @@ describe("parseBaseUrl", () => {
 
 describe("buildLiveModelsEndpoint", () => {
   it("appends /models through the URL API without string concatenation", () => {
-    // Given: a validated provider base URL.
+    // Given: validated provider base URLs in every gateway spelling.
     // When: the live models endpoint is built.
-    const endpoint = buildLiveModelsEndpoint("https://opencode.ai/zen/go/v1");
-    // Then: the path is constructed via the URL object.
-    expect(endpoint).toBe("https://opencode.ai/zen/go/v1/models");
-    expect(buildLiveModelsEndpoint("https://opencode.ai/zen/go")).toBe("https://opencode.ai/zen/go/models");
+    // Then: the path is normalized to the gateway ROOT before /v1/models is
+    // appended — the gateway serves the list route there whatever protocol
+    // segment models.dev publishes (e.g. /inference/go/openai/v1), and a blind
+    // append onto the published path is a 404.
+    expect(buildLiveModelsEndpoint("https://opencode.ai/zen/go/v1")).toBe(
+      "https://opencode.ai/zen/go/v1/models",
+    );
+    expect(buildLiveModelsEndpoint("https://opencode.ai/zen/go")).toBe(
+      "https://opencode.ai/zen/go/v1/models",
+    );
+    expect(buildLiveModelsEndpoint("https://opencode.ai/inference/go/v1")).toBe(
+      "https://opencode.ai/inference/go/v1/models",
+    );
+    expect(
+      buildLiveModelsEndpoint("https://opencode.ai/inference/go/openai/v1"),
+    ).toBe("https://opencode.ai/inference/go/v1/models");
   });
 
   it("returns undefined for invalid base URLs", () => {
     // Given: a malicious or malformed base URL.
     // Then: no endpoint is produced and no credential can be routed.
-    expect(buildLiveModelsEndpoint("http://evil.example.com/v1")).toBeUndefined();
-    expect(buildLiveModelsEndpoint("https://opencode.ai/other")).toBeUndefined();
+    expect(
+      buildLiveModelsEndpoint("http://evil.example.com/v1"),
+    ).toBeUndefined();
+    expect(
+      buildLiveModelsEndpoint("https://opencode.ai/other"),
+    ).toBeUndefined();
     expect(buildLiveModelsEndpoint("not a url")).toBeUndefined();
   });
 });

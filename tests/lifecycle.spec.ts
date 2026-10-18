@@ -29,7 +29,11 @@ import { CACHE_ENVELOPE_VERSION } from "../src/cache.ts";
 import { embeddedCatalogModels } from "../src/catalog-loader.ts";
 import { FOURTEEN_DAYS_MS } from "../src/constants.ts";
 import { isRecord, isUnknownArray } from "../src/guards.ts";
-import { parseJsonFile, parseModelsManifest, parsePatchesFile } from "../src/state-file.ts";
+import {
+  parseJsonFile,
+  parseModelsManifest,
+  parsePatchesFile,
+} from "../src/state-file.ts";
 import type { CatalogModel } from "../src/types.ts";
 import { makePatches, readRepoFile } from "./helpers/catalog-fixtures.ts";
 import { FakeClock, FakeScheduler } from "./helpers/fake-clock.ts";
@@ -43,8 +47,17 @@ import {
   optionsFor,
   userMessage,
 } from "./helpers/adapter-fixtures.ts";
-import { SSE_DONE, expectedPath, sseHeaders, startMock } from "./helpers/mock-server.ts";
-import { USAGE, completionsChunk, completionsTextStream } from "./helpers/sse-payloads.ts";
+import {
+  SSE_DONE,
+  expectedPath,
+  sseHeaders,
+  startMock,
+} from "./helpers/mock-server.ts";
+import {
+  USAGE,
+  completionsChunk,
+  completionsTextStream,
+} from "./helpers/sse-payloads.ts";
 
 const T0 = new Date("2026-08-14T00:00:00.000Z");
 const FAKE_KEY = "sk-lifecycle-fake-key-0123456789";
@@ -52,11 +65,17 @@ const FRESHNESS_MS = 300_000;
 const REFRESH_MS = 3_600_000;
 
 function catalogModels(): readonly CatalogModel[] {
-  return parseModelsManifest(parseJsonFile(readRepoFile("catalog/models.json"), "models.json")).models;
+  return parseModelsManifest(
+    parseJsonFile(readRepoFile("catalog/models.json"), "models.json"),
+  ).models;
 }
 
 function modelsDevMap(): unknown {
-  return { "opencode-go": JSON.parse(readRepoFile("catalog/fixtures/models-dev-opencode-go.json")) };
+  return {
+    "opencode-go": JSON.parse(
+      readRepoFile("catalog/fixtures/models-dev-opencode-go.json"),
+    ),
+  };
 }
 
 function livePayload(): unknown {
@@ -64,7 +83,9 @@ function livePayload(): unknown {
 }
 
 function liveWithout(id: string): unknown {
-  const parsed: unknown = JSON.parse(readRepoFile("catalog/fixtures/live-models.json"));
+  const parsed: unknown = JSON.parse(
+    readRepoFile("catalog/fixtures/live-models.json"),
+  );
   if (!isRecord(parsed) || !isUnknownArray(parsed.data)) {
     throw new Error("test setup: live fixture must be { data: [...] }");
   }
@@ -76,7 +97,9 @@ function liveWithout(id: string): unknown {
 }
 
 /** A structurally valid cache envelope for the tests to seed. */
-function makeEnvelope(overrides: Partial<Omit<CatalogCacheEnvelope, "version">> = {}): CatalogCacheEnvelope {
+function makeEnvelope(
+  overrides: Partial<Omit<CatalogCacheEnvelope, "version">> = {},
+): CatalogCacheEnvelope {
   return {
     version: CACHE_ENVELOPE_VERSION,
     refreshedAt: T0.toISOString(),
@@ -98,13 +121,17 @@ interface Rig {
 
 const homes: string[] = [];
 afterEach(async () => {
-  await Promise.all(homes.splice(0).map((home) => rm(home, { recursive: true, force: true })));
+  await Promise.all(
+    homes.splice(0).map((home) => rm(home, { recursive: true, force: true })),
+  );
 });
 
 function rig(): Rig {
   const clock = new FakeClock(T0.getTime());
   const scheduler = new FakeScheduler(clock);
-  const home = mkdtempSync(join(tmpdir(), "dsh-opencode-go-provider-lifecycle-"));
+  const home = mkdtempSync(
+    join(tmpdir(), "dsh-opencode-go-provider-lifecycle-"),
+  );
   homes.push(home);
   return {
     clock,
@@ -127,11 +154,16 @@ function rig(): Rig {
 
 /** After settlement, every started attempt is either succeeded or failed. */
 function expectAccounting(lc: CatalogLifecycle): void {
-  expect(lc.stats.attemptsStarted).toBe(lc.stats.attemptsSucceeded + lc.stats.attemptsFailed);
+  expect(lc.stats.attemptsStarted).toBe(
+    lc.stats.attemptsSucceeded + lc.stats.attemptsFailed,
+  );
 }
 
 /** Observer + terminal-event waiter: resolves when a NEW ok/failed event fires. */
-function eventCapture(): { readonly observe: (event: LifecycleEvent) => void; readonly nextTerminal: () => Promise<void> } {
+function eventCapture(): {
+  readonly observe: (event: LifecycleEvent) => void;
+  readonly nextTerminal: () => Promise<void>;
+} {
   const events: LifecycleEvent[] = [];
   let terminalCount = 0;
   const pending: Array<() => void> = [];
@@ -171,7 +203,9 @@ describe("cold startup", () => {
     r.scheduler.advance(0);
     const outcome = await lc.refresh();
     expect(outcome.kind).toBe("failed");
-    expect(lc.catalog().map((model) => model.id)).toEqual(embeddedCatalogModels().map((model) => model.id));
+    expect(lc.catalog().map((model) => model.id)).toEqual(
+      embeddedCatalogModels().map((model) => model.id),
+    );
     expect(lc.stats.attemptsFailed).toBe(1);
   });
 
@@ -179,8 +213,12 @@ describe("cold startup", () => {
     // Given: a valid cache naming a single model, freshly written.
     const r = rig();
     const first = catalogModels()[0];
-    if (first === undefined) throw new Error("test setup: catalog has no models");
-    await writeCacheAtomic(resolveCachePath(r.home), makeEnvelope({ catalog: [first] }));
+    if (first === undefined)
+      throw new Error("test setup: catalog has no models");
+    await writeCacheAtomic(
+      resolveCachePath(r.home),
+      makeEnvelope({ catalog: [first] }),
+    );
     // When: the lifecycle boots.
     const lc = r.make();
     // Then: the cache snapshot is served, not the embedded one.
@@ -288,26 +326,45 @@ describe("single-flight", () => {
 
 describe("failure retention", () => {
   it.each([
-    { name: "models.dev 503", modelsDev: { status: 503, body: { error: "x" } }, live: { status: 200, body: livePayload() } },
-    { name: "models.dev malformed", modelsDev: { status: 200, rawText: "{ broken" }, live: { status: 200, body: livePayload() } },
-    { name: "live 401", modelsDev: { status: 200, body: modelsDevMap() }, live: { status: 401, body: { error: "x" } } },
-    { name: "live 503", modelsDev: { status: 200, body: modelsDevMap() }, live: { status: 503, body: { error: "x" } } },
-  ])("a $name refresh never overwrites cache or memory", async ({ modelsDev, live }) => {
-    const r = rig();
-    const path = resolveCachePath(r.home);
-    await writeCacheAtomic(path, makeEnvelope());
-    const bytesBefore = readFileSync(path, "utf8");
-    const spy = makeFetch({ modelsDev, live });
-    const lc = r.make({ fetch: spy.fetch });
-    const before = lc.catalog();
-    r.scheduler.advance(FRESHNESS_MS + 1);
-    const outcome = await lc.refresh();
-    expect(outcome.kind).toBe("failed");
-    expect(lc.catalog()).toBe(before);
-    expect(readFileSync(path, "utf8")).toBe(bytesBefore);
-    expect(lc.stats.swaps).toBe(0);
-    expectAccounting(lc);
-  });
+    {
+      name: "models.dev 503",
+      modelsDev: { status: 503, body: { error: "x" } },
+      live: { status: 200, body: livePayload() },
+    },
+    {
+      name: "models.dev malformed",
+      modelsDev: { status: 200, rawText: "{ broken" },
+      live: { status: 200, body: livePayload() },
+    },
+    {
+      name: "live 401",
+      modelsDev: { status: 200, body: modelsDevMap() },
+      live: { status: 401, body: { error: "x" } },
+    },
+    {
+      name: "live 503",
+      modelsDev: { status: 200, body: modelsDevMap() },
+      live: { status: 503, body: { error: "x" } },
+    },
+  ])(
+    "a $name refresh never overwrites cache or memory",
+    async ({ modelsDev, live }) => {
+      const r = rig();
+      const path = resolveCachePath(r.home);
+      await writeCacheAtomic(path, makeEnvelope());
+      const bytesBefore = readFileSync(path, "utf8");
+      const spy = makeFetch({ modelsDev, live });
+      const lc = r.make({ fetch: spy.fetch });
+      const before = lc.catalog();
+      r.scheduler.advance(FRESHNESS_MS + 1);
+      const outcome = await lc.refresh();
+      expect(outcome.kind).toBe("failed");
+      expect(lc.catalog()).toBe(before);
+      expect(readFileSync(path, "utf8")).toBe(bytesBefore);
+      expect(lc.stats.swaps).toBe(0);
+      expectAccounting(lc);
+    },
+  );
 
   it("a timeout refresh never overwrites cache or memory", async () => {
     const r = rig();
@@ -339,10 +396,16 @@ describe("failure retention", () => {
       modelsDev: { status: 200, body: modelsDevMap() },
       live: { status: 200, body: livePayload() },
     });
-    const lc = r.make({ fetch: spy.fetch, cachePath: () => join(blocker, "catalog.json") });
+    const lc = r.make({
+      fetch: spy.fetch,
+      cachePath: () => join(blocker, "catalog.json"),
+    });
     const before = lc.catalog();
     const outcome = await lc.refresh();
-    expect(outcome).toMatchObject({ kind: "failed", code: "CACHE_WRITE_FAILED" });
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      code: "CACHE_WRITE_FAILED",
+    });
     expect(lc.catalog()).toBe(before);
     expect(lc.stats.cacheWriteFailures).toBe(1);
     expect(lc.stats.swaps).toBe(0);
@@ -398,7 +461,8 @@ describe("14-day deprecation grace", () => {
   it("keeps a missing model selectable, evicts after grace, and resurrects on reappearance", async () => {
     const r = rig();
     const removed = catalogModels()[0]?.id;
-    if (removed === undefined) throw new Error("test setup: catalog has no models");
+    if (removed === undefined)
+      throw new Error("test setup: catalog has no models");
     const spy = makeFetch({
       modelsDev: { status: 200, body: modelsDevMap() },
       live: { status: 200, body: livePayload() },
@@ -412,25 +476,34 @@ describe("14-day deprecation grace", () => {
     r.scheduler.advance(FRESHNESS_MS + 1);
     await lc.refresh();
     expect(lc.catalog().some((model) => model.id === removed)).toBe(true);
-    const firstDep = lc.current().deprecated.find((entry) => entry.id === removed);
+    const firstDep = lc
+      .current()
+      .deprecated.find((entry) => entry.id === removed);
     expect(firstDep?.evictedAt).toBeUndefined();
-    if (firstDep === undefined) throw new Error("test setup: deprecated entry missing");
+    if (firstDep === undefined)
+      throw new Error("test setup: deprecated entry missing");
     // Repeated absence keeps the same deprecatedAt (the grace clock never restarts).
     r.scheduler.advance(FRESHNESS_MS + 1);
     await lc.refresh();
-    const secondDep = lc.current().deprecated.find((entry) => entry.id === removed);
+    const secondDep = lc
+      .current()
+      .deprecated.find((entry) => entry.id === removed);
     expect(secondDep?.deprecatedAt).toBe(firstDep.deprecatedAt);
     // Past the grace boundary the model is evicted from the public catalog.
     r.scheduler.advance(FOURTEEN_DAYS_MS + 1);
     await lc.refresh();
     expect(lc.catalog().some((model) => model.id === removed)).toBe(false);
-    expect(lc.current().deprecated.find((entry) => entry.id === removed)?.evictedAt).toBeDefined();
+    expect(
+      lc.current().deprecated.find((entry) => entry.id === removed)?.evictedAt,
+    ).toBeDefined();
     // Reappearing on live resurrects it and clears the tombstone.
     spy.setLive({ status: 200, body: livePayload() });
     r.scheduler.advance(FRESHNESS_MS + 1);
     await lc.refresh();
     expect(lc.catalog().some((model) => model.id === removed)).toBe(true);
-    expect(lc.current().deprecated.some((entry) => entry.id === removed)).toBe(false);
+    expect(lc.current().deprecated.some((entry) => entry.id === removed)).toBe(
+      false,
+    );
   });
 });
 
@@ -595,7 +668,10 @@ describe("dispose during persistence", () => {
     });
     const before = lc.catalog();
     const outcome = await lc.refresh();
-    expect(outcome).toMatchObject({ kind: "failed", code: "CACHE_WRITE_FAILED" });
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      code: "CACHE_WRITE_FAILED",
+    });
     expect(lc.catalog()).toBe(before);
     expect(lc.stats.cacheWriteFailures).toBe(1);
     expect(lc.stats.attemptsFailed).toBe(1);
@@ -608,12 +684,18 @@ describe("dispose during persistence", () => {
     const r = rig();
     const models = catalogModels();
     const first = models[0];
-    if (first === undefined) throw new Error("test setup: catalog has no models");
+    if (first === undefined)
+      throw new Error("test setup: catalog has no models");
     const stale = new Date(T0.getTime() - 600_000).toISOString();
     const path = resolveCachePath(r.home);
     await writeCacheAtomic(
       path,
-      makeEnvelope({ catalog: [first], refreshedAt: stale, generatedAt: stale, sources: { modelsDevAt: stale, liveAt: stale } }),
+      makeEnvelope({
+        catalog: [first],
+        refreshedAt: stale,
+        generatedAt: stale,
+        sources: { modelsDevAt: stale, liveAt: stale },
+      }),
     );
     let releaseDurability: (() => void) | undefined;
     const durabilityGate = new Promise<void>((resolve) => {
@@ -629,7 +711,8 @@ describe("dispose during persistence", () => {
     });
     const lc = r.make({
       fetch: spy.fetch,
-      persistCache: (cachePath, envelope, signal) => writeCacheAtomic(cachePath, envelope, signal, gatedDurability),
+      persistCache: (cachePath, envelope, signal) =>
+        writeCacheAtomic(cachePath, envelope, signal, gatedDurability),
     });
     const before = lc.catalog();
     expect(before.length).toBe(1);
@@ -661,8 +744,10 @@ describe("dispose during persistence", () => {
     // an unhandled rejection or leave a temp file behind.
     releaseDurability?.();
     await Promise.resolve();
-    const names = await readdir(join(r.home, "cache", "dsh-opencode-go-provider"));
-    expect(names).toEqual(["catalog.json"]);
+    const names = await readdir(
+      join(r.home, "cache", "dsh-opencode-go-provider"),
+    );
+    expect(names.sort()).toEqual(["catalog.json", "catalog.json.prev"]);
   }, 10_000);
 
   it("a real atomic writer committed before disposal leaves disk and memory on the same generation", async () => {
@@ -671,12 +756,18 @@ describe("dispose during persistence", () => {
     const r = rig();
     const models = catalogModels();
     const first = models[0];
-    if (first === undefined) throw new Error("test setup: catalog has no models");
+    if (first === undefined)
+      throw new Error("test setup: catalog has no models");
     const stale = new Date(T0.getTime() - 600_000).toISOString();
     const path = resolveCachePath(r.home);
     await writeCacheAtomic(
       path,
-      makeEnvelope({ catalog: [first], refreshedAt: stale, generatedAt: stale, sources: { modelsDevAt: stale, liveAt: stale } }),
+      makeEnvelope({
+        catalog: [first],
+        refreshedAt: stale,
+        generatedAt: stale,
+        sources: { modelsDevAt: stale, liveAt: stale },
+      }),
     );
     const spy = makeFetch({
       modelsDev: { status: 200, body: modelsDevMap() },
@@ -716,7 +807,10 @@ describe("in-flight adapter snapshot retention", () => {
     const keyGate = new Promise<void>((resolve) => {
       releaseKey = resolve;
     });
-    const responderA = (request: IncomingMessage, response: ServerResponse): void => {
+    const responderA = (
+      request: IncomingMessage,
+      response: ServerResponse,
+    ): void => {
       sseHeaders(response);
       if (request.url !== expectedPath("openai-completions")) {
         response.statusCode = 404;
@@ -726,7 +820,10 @@ describe("in-flight adapter snapshot retention", () => {
       response.write(completionsTextStream(USAGE));
       response.end();
     };
-    const responderB = (_request: IncomingMessage, response: ServerResponse): void => {
+    const responderB = (
+      _request: IncomingMessage,
+      response: ServerResponse,
+    ): void => {
       sseHeaders(response);
       response.write(completionsTextStream(USAGE));
       response.end();
@@ -734,7 +831,9 @@ describe("in-flight adapter snapshot retention", () => {
     const serverA = await startMock(undefined, responderA);
     const serverB = await startMock(undefined, responderB);
     try {
-      let catalog: readonly CatalogModel[] = [catalogModelFor("openai-completions", serverA.baseUrl)];
+      let catalog: readonly CatalogModel[] = [
+        catalogModelFor("openai-completions", serverA.baseUrl),
+      ];
       const adapter = new OpenCodeGoAdapter({
         currentConfig: () => Config({}),
         resolveKey: () => keyGate.then(() => FAKE_KEY),
@@ -742,7 +841,10 @@ describe("in-flight adapter snapshot retention", () => {
       });
       // When: a request starts while the credential resolution is gated.
       const stream = collect(
-        adapter.stream({ ...optionsFor(FIXTURE_MODELS["openai-completions"]), messages: [userMessage("hi")] }),
+        adapter.stream({
+          ...optionsFor(FIXTURE_MODELS["openai-completions"]),
+          messages: [userMessage("hi")],
+        }),
       );
       // And the catalog is replaced while the key waits.
       catalog = [catalogModelFor("openai-completions", serverB.baseUrl)];
@@ -764,7 +866,10 @@ describe("in-flight adapter snapshot retention", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const responderA = (request: IncomingMessage, response: ServerResponse): void => {
+    const responderA = (
+      request: IncomingMessage,
+      response: ServerResponse,
+    ): void => {
       sseHeaders(response);
       if (request.url !== expectedPath("openai-completions")) {
         response.statusCode = 404;
@@ -778,7 +883,10 @@ describe("in-flight adapter snapshot retention", () => {
         response.end(SSE_DONE);
       });
     };
-    const responderB = (_request: IncomingMessage, response: ServerResponse): void => {
+    const responderB = (
+      _request: IncomingMessage,
+      response: ServerResponse,
+    ): void => {
       sseHeaders(response);
       response.write(completionsTextStream(USAGE));
       response.end();
@@ -786,11 +894,16 @@ describe("in-flight adapter snapshot retention", () => {
     const serverA = await startMock(undefined, responderA);
     const serverB = await startMock(undefined, responderB);
     try {
-      let catalog: readonly CatalogModel[] = [catalogModelFor("openai-completions", serverA.baseUrl)];
+      let catalog: readonly CatalogModel[] = [
+        catalogModelFor("openai-completions", serverA.baseUrl),
+      ];
       const adapter = makeAdapter(() => catalog);
       // When: the first request starts against catalog A (mock A).
       const first = collect(
-        adapter.stream({ ...optionsFor(FIXTURE_MODELS["openai-completions"]), messages: [userMessage("hi")] }),
+        adapter.stream({
+          ...optionsFor(FIXTURE_MODELS["openai-completions"]),
+          messages: [userMessage("hi")],
+        }),
       );
       await waitUntil(() => serverA.requests.length === 1);
       // And the catalog swaps to a new identity while the stream is in flight.
@@ -803,7 +916,10 @@ describe("in-flight adapter snapshot retention", () => {
       expect(serverB.requests.length).toBe(0);
       // And the next request uses the new catalog identity (mock B).
       const collectedB = await collect(
-        adapter.stream({ ...optionsFor(FIXTURE_MODELS["openai-completions"]), messages: [userMessage("hi")] }),
+        adapter.stream({
+          ...optionsFor(FIXTURE_MODELS["openai-completions"]),
+          messages: [userMessage("hi")],
+        }),
       );
       expect(finishKind(collectedB)).toBe("stop");
       expect(serverB.requests.length).toBe(1);

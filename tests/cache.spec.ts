@@ -2,12 +2,14 @@
  * Task 6 cache envelope specs (red-first).
  *
  * The runtime cache (`$DSH_HOME/cache/dsh-opencode-go-provider/catalog.json`)
- * is a versioned, strict envelope carrying exactly the reconciliation state
- * needed to continue the 14-day deprecation semantics offline. Parse-don't-
- * validate: unknown versions, unknown fields, truncation, non-canonical or
- * out-of-range timestamps, duplicate/unsorted ids, unsafe URLs and
- * inconsistent deprecation/quarantine state are all rejected — a bad cache is
- * never trusted and never deleted (the lifecycle falls back to embedded).
+ * is a versioned envelope carrying exactly the reconciliation state needed to
+ * continue the 14-day deprecation semantics offline. Parse-don't-validate:
+ * unknown versions, truncation, non-canonical or out-of-range timestamps,
+ * duplicate/unsorted ids, unsafe URLs and inconsistent deprecation/quarantine
+ * state are all rejected. Unknown FIELDS are rejected by the strict read and
+ * dropped by the lenient salvage read — which the loader consults, together
+ * with the retained previous generation, before it ever falls back to the
+ * embedded bootstrap. A bad cache is never trusted and never deleted.
  * Writes are atomic temp+fsync+rename with private permissions; no temp files
  * survive a failure.
  */
@@ -22,21 +24,29 @@ import {
   FUTURE_TIMESTAMP_TOLERANCE_MS,
   CacheError,
   renderCacheEnvelope,
+  resolveCacheBackupPath,
   resolveCachePath,
   writeCacheAtomic,
 } from "../src/cache.ts";
-import { readCache } from "../src/cache-parse.ts";
+import { readCache, readCacheLenient } from "../src/cache-parse.ts";
+import { loadInitial } from "../src/snapshot.ts";
 import type { CatalogCacheEnvelope } from "../src/cache.ts";
 import { FOURTEEN_DAYS_MS } from "../src/constants.ts";
 import { parseJsonFile, parseModelsManifest } from "../src/state-file.ts";
-import type { CatalogModel, DeprecatedEntry, QuarantineRecord } from "../src/types.ts";
+import type {
+  CatalogModel,
+  DeprecatedEntry,
+  QuarantineRecord,
+} from "../src/types.ts";
 import { readRepoFile } from "./helpers/catalog-fixtures.ts";
 
 const T0 = new Date("2026-08-14T00:00:00.000Z");
 
 /** The committed embedded catalog models (ascending id, validated shape). */
 function catalogModels(): readonly CatalogModel[] {
-  return parseModelsManifest(parseJsonFile(readRepoFile("catalog/models.json"), "models.json")).models;
+  return parseModelsManifest(
+    parseJsonFile(readRepoFile("catalog/models.json"), "models.json"),
+  ).models;
 }
 
 /** A structurally valid cache envelope the tests mutate per case. */
@@ -59,7 +69,12 @@ function deprecatedFor(model: CatalogModel): DeprecatedEntry {
 
 /** A valid quarantine record for one model id. */
 function quarantineFor(model: CatalogModel): QuarantineRecord {
-  return { id: model.id, detectedAt: T0.toISOString(), source: "live", reasonCode: "NO_MODELS_DEV_METADATA" };
+  return {
+    id: model.id,
+    detectedAt: T0.toISOString(),
+    source: "live",
+    reasonCode: "NO_MODELS_DEV_METADATA",
+  };
 }
 
 async function tempHome(): Promise<string> {
@@ -149,14 +164,25 @@ describe("readCache envelope validation", () => {
     const home = await tempHome();
     try {
       const path = resolveCachePath(home);
-      const future = { ...makeEnvelope(), refreshedAt: new Date(T0.getTime() + FUTURE_TIMESTAMP_TOLERANCE_MS + 1).toISOString() };
+      const future = {
+        ...makeEnvelope(),
+        refreshedAt: new Date(
+          T0.getTime() + FUTURE_TIMESTAMP_TOLERANCE_MS + 1,
+        ).toISOString(),
+      };
       await writeRaw(path, JSON.stringify(future));
       // When: read with the clock at T0 (the cache claims to be from the future).
       expect(() => readCache(path, T0)).toThrow(CacheError);
       // And a timestamp exactly at the tolerance is accepted, with sources
       // stamped at the same instant (the one-observation-instant invariant).
-      const edgeIso = new Date(T0.getTime() + FUTURE_TIMESTAMP_TOLERANCE_MS).toISOString();
-      const edge = { ...makeEnvelope(), refreshedAt: edgeIso, sources: { modelsDevAt: edgeIso, liveAt: edgeIso } };
+      const edgeIso = new Date(
+        T0.getTime() + FUTURE_TIMESTAMP_TOLERANCE_MS,
+      ).toISOString();
+      const edge = {
+        ...makeEnvelope(),
+        refreshedAt: edgeIso,
+        sources: { modelsDevAt: edgeIso, liveAt: edgeIso },
+      };
       await writeRaw(path, JSON.stringify(edge));
       expect(() => readCache(path, T0)).not.toThrow();
     } finally {
@@ -170,7 +196,8 @@ describe("readCache envelope validation", () => {
       const models = catalogModels();
       const first = models[0];
       const second = models[1];
-      if (first === undefined || second === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined || second === undefined)
+        throw new Error("test setup: catalog has no models");
       const duplicate = { ...makeEnvelope(), catalog: [first, first] };
       const path = resolveCachePath(home);
       await writeRaw(path, JSON.stringify(duplicate));
@@ -187,7 +214,8 @@ describe("readCache envelope validation", () => {
       const models = catalogModels();
       const first = models[0];
       const second = models[1];
-      if (first === undefined || second === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined || second === undefined)
+        throw new Error("test setup: catalog has no models");
       const reversed = { ...makeEnvelope(), catalog: [second, first] };
       const path = resolveCachePath(home);
       await writeRaw(path, JSON.stringify(reversed));
@@ -202,8 +230,12 @@ describe("readCache envelope validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
-      const unsafe = { ...makeEnvelope(), catalog: [{ ...first, baseUrl: "http://evil.example/v1" }] };
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
+      const unsafe = {
+        ...makeEnvelope(),
+        catalog: [{ ...first, baseUrl: "http://evil.example/v1" }],
+      };
       const path = resolveCachePath(home);
       await writeRaw(path, JSON.stringify(unsafe));
       expect(() => readCache(path, T0)).toThrow(CacheError);
@@ -218,8 +250,13 @@ describe("readCache envelope validation", () => {
       const models = catalogModels();
       const first = models[0];
       const second = models[1];
-      if (first === undefined || second === undefined) throw new Error("test setup: catalog has no models");
-      const envelope = { ...makeEnvelope(), catalog: [second], deprecated: [deprecatedFor(first)] };
+      if (first === undefined || second === undefined)
+        throw new Error("test setup: catalog has no models");
+      const envelope = {
+        ...makeEnvelope(),
+        catalog: [second],
+        deprecated: [deprecatedFor(first)],
+      };
       const path = resolveCachePath(home);
       await writeRaw(path, JSON.stringify(envelope));
       expect(() => readCache(path, T0)).toThrow(CacheError);
@@ -233,7 +270,8 @@ describe("readCache envelope validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
       const evicted: DeprecatedEntry = {
         id: first.id,
         deprecatedAt: T0.toISOString(),
@@ -254,8 +292,12 @@ describe("readCache envelope validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
-      const envelope = { ...makeEnvelope(), quarantine: [quarantineFor(first)] };
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
+      const envelope = {
+        ...makeEnvelope(),
+        quarantine: [quarantineFor(first)],
+      };
       const path = resolveCachePath(home);
       await writeRaw(path, JSON.stringify(envelope));
       expect(() => readCache(path, T0)).toThrow(CacheError);
@@ -303,7 +345,9 @@ describe("writeCacheAtomic", () => {
     try {
       const path = resolveCachePath(home);
       await writeCacheAtomic(path, makeEnvelope());
-      const names = await readdir(join(home, "cache", "dsh-opencode-go-provider"));
+      const names = await readdir(
+        join(home, "cache", "dsh-opencode-go-provider"),
+      );
       expect(names).toEqual(["catalog.json"]);
     } finally {
       await rm(home, { recursive: true, force: true });
@@ -316,7 +360,9 @@ describe("writeCacheAtomic", () => {
     try {
       const path = resolveCachePath(home);
       await writeCacheAtomic(path, makeEnvelope());
-      const { mode } = await import("node:fs/promises").then((m) => m.stat(path));
+      const { mode } = await import("node:fs/promises").then((m) =>
+        m.stat(path),
+      );
       // 0o600 → only owner read/write (mask ignores umask bits).
       expect(mode & 0o777).toBe(0o600);
     } finally {
@@ -330,7 +376,9 @@ describe("writeCacheAtomic", () => {
       const path = resolveCachePath(home);
       await mkdir(path, { recursive: true });
       await expect(writeCacheAtomic(path, makeEnvelope())).rejects.toThrow();
-      const names = await readdir(join(home, "cache", "dsh-opencode-go-provider"));
+      const names = await readdir(
+        join(home, "cache", "dsh-opencode-go-provider"),
+      );
       expect(names).toEqual(["catalog.json"]);
       expect(names.some((name) => name.includes(".tmp"))).toBe(false);
     } finally {
@@ -344,8 +392,15 @@ describe("writeCacheAtomic", () => {
       // A regular file in the way makes the recursive parent mkdir fail.
       const blocker = join(home, "blocker");
       await writeFile(blocker, "x", "utf8");
-      const path = join(blocker, "cache", "dsh-opencode-go-provider", "catalog.json");
-      await expect(writeCacheAtomic(path, makeEnvelope())).rejects.toThrow(CacheError);
+      const path = join(
+        blocker,
+        "cache",
+        "dsh-opencode-go-provider",
+        "catalog.json",
+      );
+      await expect(writeCacheAtomic(path, makeEnvelope())).rejects.toThrow(
+        CacheError,
+      );
       try {
         await writeCacheAtomic(path, makeEnvelope());
         throw new Error("expected rejection");
@@ -364,10 +419,16 @@ describe("writeCacheAtomic", () => {
 });
 
 describe("strict nested and timestamp validation", () => {
-  const future = new Date(T0.getTime() + FUTURE_TIMESTAMP_TOLERANCE_MS + 1).toISOString();
+  const future = new Date(
+    T0.getTime() + FUTURE_TIMESTAMP_TOLERANCE_MS + 1,
+  ).toISOString();
   const soon = new Date(T0.getTime() + 60_000).toISOString();
 
-  async function expectRejected(home: string, envelope: CatalogCacheEnvelope, expected?: RegExp): Promise<void> {
+  async function expectRejected(
+    home: string,
+    envelope: CatalogCacheEnvelope,
+    expected?: RegExp,
+  ): Promise<void> {
     const path = resolveCachePath(home);
     await writeRaw(path, JSON.stringify(envelope));
     const action = (): unknown => readCache(path, T0);
@@ -383,11 +444,17 @@ describe("strict nested and timestamp validation", () => {
     try {
       const envelope = {
         ...makeEnvelope(),
-        sources: { modelsDevAt: T0.toISOString(), liveAt: T0.toISOString(), authorization: "Bearer sk-leak" },
+        sources: {
+          modelsDevAt: T0.toISOString(),
+          liveAt: T0.toISOString(),
+          authorization: "Bearer sk-leak",
+        },
       };
       await expectRejected(home, envelope);
       // The malformed bytes are preserved, never deleted.
-      expect(readFileSync(resolveCachePath(home), "utf8")).toContain("Bearer sk-leak");
+      expect(readFileSync(resolveCachePath(home), "utf8")).toContain(
+        "Bearer sk-leak",
+      );
     } finally {
       await rm(home, { recursive: true, force: true });
     }
@@ -402,22 +469,26 @@ describe("strict nested and timestamp validation", () => {
     }
   });
 
-  it.each(["modelsDevAt", "liveAt"] as const)("rejects a future sources.%s", async (key) => {
-    const home = await tempHome();
-    try {
-      const sources = { ...makeEnvelope().sources, [key]: future };
-      await expectRejected(home, { ...makeEnvelope(), sources });
-    } finally {
-      await rm(home, { recursive: true, force: true });
-    }
-  });
+  it.each(["modelsDevAt", "liveAt"] as const)(
+    "rejects a future sources.%s",
+    async (key) => {
+      const home = await tempHome();
+      try {
+        const sources = { ...makeEnvelope().sources, [key]: future };
+        await expectRejected(home, { ...makeEnvelope(), sources });
+      } finally {
+        await rm(home, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("rejects a future deprecatedAt", async () => {
     const home = await tempHome();
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
       const deprecated = [{ ...deprecatedFor(first), deprecatedAt: future }];
       await expectRejected(home, { ...makeEnvelope(), deprecated });
     } finally {
@@ -430,13 +501,18 @@ describe("strict nested and timestamp validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
-      const deprecated = [{
-        id: first.id,
-        deprecatedAt: T0.toISOString(),
-        evictedAt: new Date(T0.getTime() + FOURTEEN_DAYS_MS + 1).toISOString(),
-        model: first,
-      }];
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
+      const deprecated = [
+        {
+          id: first.id,
+          deprecatedAt: T0.toISOString(),
+          evictedAt: new Date(
+            T0.getTime() + FOURTEEN_DAYS_MS + 1,
+          ).toISOString(),
+          model: first,
+        },
+      ];
       await expectRejected(home, { ...makeEnvelope(), deprecated });
     } finally {
       await rm(home, { recursive: true, force: true });
@@ -448,7 +524,8 @@ describe("strict nested and timestamp validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
       const quarantine = [{ ...quarantineFor(first), detectedAt: future }];
       await expectRejected(home, { ...makeEnvelope(), quarantine });
     } finally {
@@ -466,22 +543,26 @@ describe("strict nested and timestamp validation", () => {
     }
   });
 
-  it.each(["modelsDevAt", "liveAt"] as const)("rejects a sources.%s after refreshedAt", async (key) => {
-    const home = await tempHome();
-    try {
-      const sources = { ...makeEnvelope().sources, [key]: soon };
-      await expectRejected(home, { ...makeEnvelope(), sources });
-    } finally {
-      await rm(home, { recursive: true, force: true });
-    }
-  });
+  it.each(["modelsDevAt", "liveAt"] as const)(
+    "rejects a sources.%s after refreshedAt",
+    async (key) => {
+      const home = await tempHome();
+      try {
+        const sources = { ...makeEnvelope().sources, [key]: soon };
+        await expectRejected(home, { ...makeEnvelope(), sources });
+      } finally {
+        await rm(home, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("rejects a deprecatedAt after refreshedAt", async () => {
     const home = await tempHome();
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
       const deprecated = [{ ...deprecatedFor(first), deprecatedAt: soon }];
       await expectRejected(home, { ...makeEnvelope(), deprecated });
     } finally {
@@ -494,7 +575,8 @@ describe("strict nested and timestamp validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
       const quarantine = [{ ...quarantineFor(first), detectedAt: soon }];
       await expectRejected(home, { ...makeEnvelope(), quarantine });
     } finally {
@@ -505,7 +587,10 @@ describe("strict nested and timestamp validation", () => {
   it("accepts a preserved generatedAt older than refreshedAt", async () => {
     const home = await tempHome();
     try {
-      const envelope = { ...makeEnvelope(), generatedAt: new Date(T0.getTime() - 86_400_000).toISOString() };
+      const envelope = {
+        ...makeEnvelope(),
+        generatedAt: new Date(T0.getTime() - 86_400_000).toISOString(),
+      };
       const path = resolveCachePath(home);
       await writeRaw(path, JSON.stringify(envelope));
       expect(() => readCache(path, T0)).not.toThrow();
@@ -520,7 +605,14 @@ describe("strict nested and timestamp validation", () => {
       const maliciousId = "sk-literal-leak-abcdef";
       const envelope = {
         ...makeEnvelope(),
-        deprecated: [{ id: maliciousId, deprecatedAt: T0.toISOString(), evictedAt: "bad", model: {} }],
+        deprecated: [
+          {
+            id: maliciousId,
+            deprecatedAt: T0.toISOString(),
+            evictedAt: "bad",
+            model: {},
+          },
+        ],
       };
       const path = resolveCachePath(home);
       await writeRaw(path, JSON.stringify(envelope));
@@ -544,8 +636,12 @@ describe("strict nested and timestamp validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
-      const envelope = { ...makeEnvelope(), catalog: [{ ...first, authorization: "Bearer sk-leak" }] };
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
+      const envelope = {
+        ...makeEnvelope(),
+        catalog: [{ ...first, authorization: "Bearer sk-leak" }],
+      };
       const path = resolveCachePath(home);
       await writeRaw(path, JSON.stringify(envelope));
       expect(() => readCache(path, T0)).toThrow(CacheError);
@@ -559,7 +655,8 @@ describe("strict nested and timestamp validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
       const withSecretCost = {
         ...makeEnvelope(),
         catalog: [{ ...first, cost: { ...first.cost, secret: "sk-leak" } }],
@@ -577,10 +674,19 @@ describe("strict nested and timestamp validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
       const withSecretOptions = {
         ...makeEnvelope(),
-        catalog: [{ ...first, reasoningOptions: [{ kind: "effort", values: ["low"], extra: true }], interleaved: { field: "x", secret: 1 } }],
+        catalog: [
+          {
+            ...first,
+            reasoningOptions: [
+              { kind: "effort", values: ["low"], extra: true },
+            ],
+            interleaved: { field: "x", secret: 1 },
+          },
+        ],
       };
       const path = resolveCachePath(home);
       await writeRaw(path, JSON.stringify(withSecretOptions));
@@ -595,10 +701,17 @@ describe("strict nested and timestamp validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
       const envelope = {
         ...makeEnvelope(),
-        deprecated: [{ ...deprecatedFor(first), extra: true, model: { ...first, authorization: "Bearer sk-leak" } }],
+        deprecated: [
+          {
+            ...deprecatedFor(first),
+            extra: true,
+            model: { ...first, authorization: "Bearer sk-leak" },
+          },
+        ],
       };
       const path = resolveCachePath(home);
       await writeRaw(path, JSON.stringify(envelope));
@@ -613,8 +726,12 @@ describe("strict nested and timestamp validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
-      const envelope = { ...makeEnvelope(), quarantine: [{ ...quarantineFor(first), extra: true }] };
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
+      const envelope = {
+        ...makeEnvelope(),
+        quarantine: [{ ...quarantineFor(first), extra: true }],
+      };
       const path = resolveCachePath(home);
       await writeRaw(path, JSON.stringify(envelope));
       expect(() => readCache(path, T0)).toThrow(CacheError);
@@ -629,7 +746,8 @@ describe("strict nested and timestamp validation", () => {
       const models = catalogModels();
       const first = models[0];
       const second = models[1];
-      if (first === undefined || second === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined || second === undefined)
+        throw new Error("test setup: catalog has no models");
       const envelope = {
         ...makeEnvelope(),
         deprecated: [deprecatedFor(second), deprecatedFor(first)],
@@ -648,7 +766,8 @@ describe("strict nested and timestamp validation", () => {
       const models = catalogModels();
       const first = models[0];
       const second = models[1];
-      if (first === undefined || second === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined || second === undefined)
+        throw new Error("test setup: catalog has no models");
       const envelope = {
         ...makeEnvelope(),
         quarantine: [quarantineFor(second), quarantineFor(first)],
@@ -665,11 +784,20 @@ describe("strict nested and timestamp validation", () => {
     const home = await tempHome();
     try {
       const soon = new Date(T0.getTime() + 60_000).toISOString();
-      const mismatch = { ...makeEnvelope(), sources: { modelsDevAt: T0.toISOString(), liveAt: soon } };
+      const mismatch = {
+        ...makeEnvelope(),
+        sources: { modelsDevAt: T0.toISOString(), liveAt: soon },
+      };
       const path = resolveCachePath(home);
       await writeRaw(path, JSON.stringify(mismatch));
       expect(() => readCache(path, T0)).toThrow(CacheError);
-      const stale = { ...makeEnvelope(), sources: { modelsDevAt: new Date(T0.getTime() - 60_000).toISOString(), liveAt: T0.toISOString() } };
+      const stale = {
+        ...makeEnvelope(),
+        sources: {
+          modelsDevAt: new Date(T0.getTime() - 60_000).toISOString(),
+          liveAt: T0.toISOString(),
+        },
+      };
       await writeRaw(path, JSON.stringify(stale));
       expect(() => readCache(path, T0)).toThrow(CacheError);
     } finally {
@@ -682,7 +810,10 @@ describe("strict nested and timestamp validation", () => {
     try {
       const malicious = "sk-field-name-secret-abcdef";
       const path = resolveCachePath(home);
-      await writeRaw(path, JSON.stringify({ ...makeEnvelope(), [malicious]: true }));
+      await writeRaw(
+        path,
+        JSON.stringify({ ...makeEnvelope(), [malicious]: true }),
+      );
       try {
         readCache(path, T0);
         throw new Error("expected rejection");
@@ -722,11 +853,15 @@ describe("strict nested and timestamp validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
       const malicious = "sk-id-secret-abcdef-987654";
       const dup = { ...first, id: malicious };
       const path = resolveCachePath(home);
-      await writeRaw(path, JSON.stringify({ ...makeEnvelope(), catalog: [dup, dup] }));
+      await writeRaw(
+        path,
+        JSON.stringify({ ...makeEnvelope(), catalog: [dup, dup] }),
+      );
       try {
         readCache(path, T0);
         throw new Error("expected rejection");
@@ -736,10 +871,14 @@ describe("strict nested and timestamp validation", () => {
       }
       // Descending ids with key-shaped ids must stay generic too.
       const second = models[1];
-      if (second === undefined) throw new Error("test setup: catalog has no models");
+      if (second === undefined)
+        throw new Error("test setup: catalog has no models");
       const depB = deprecatedFor({ ...second, id: `${malicious}-b` });
       const depA = deprecatedFor({ ...first, id: `${malicious}-a` });
-      await writeRaw(path, JSON.stringify({ ...makeEnvelope(), deprecated: [depB, depA] }));
+      await writeRaw(
+        path,
+        JSON.stringify({ ...makeEnvelope(), deprecated: [depB, depA] }),
+      );
       try {
         readCache(path, T0);
         throw new Error("expected rejection");
@@ -757,14 +896,22 @@ describe("strict nested and timestamp validation", () => {
     try {
       const models = catalogModels();
       const first = models[0];
-      if (first === undefined) throw new Error("test setup: catalog has no models");
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
       const malicious = "sk-id-secret-abcdef-987654";
       const path = resolveCachePath(home);
-      const future = new Date(T0.getTime() + FUTURE_TIMESTAMP_TOLERANCE_MS + 1).toISOString();
+      const future = new Date(
+        T0.getTime() + FUTURE_TIMESTAMP_TOLERANCE_MS + 1,
+      ).toISOString();
       // Future deprecatedAt with a key-shaped id.
       const withFuture = {
         ...makeEnvelope(),
-        deprecated: [{ ...deprecatedFor({ ...first, id: malicious }), deprecatedAt: future }],
+        deprecated: [
+          {
+            ...deprecatedFor({ ...first, id: malicious }),
+            deprecatedAt: future,
+          },
+        ],
       };
       await writeRaw(path, JSON.stringify(withFuture));
       try {
@@ -808,5 +955,97 @@ describe("resolveCachePath", () => {
     expect(resolveCachePath("/tmp/fake-dsh-home")).toBe(
       "/tmp/fake-dsh-home/cache/dsh-opencode-go-provider/catalog.json",
     );
+  });
+});
+
+describe("cache salvage: lenient read and the retained previous generation", () => {
+  it("readCacheLenient drops unknown fields instead of rejecting the file", async () => {
+    const home = await tempHome();
+    try {
+      const path = resolveCachePath(home);
+      const models = catalogModels();
+      const first = models[0];
+      if (first === undefined)
+        throw new Error("test setup: catalog has no models");
+      // Given: a cache written by a revision that knows fields this one does not.
+      const drifted = {
+        ...makeEnvelope(),
+        futureEnvelopeField: true,
+        catalog: models.map((model, index) =>
+          index === 0 ? { ...model, futureModelField: "x" } : model,
+        ),
+      };
+      await writeRaw(path, JSON.stringify(drifted));
+      // Then: the strict read refuses it...
+      expect(() => readCache(path, T0)).toThrow(CacheError);
+      // ...and the salvage read still yields the operator's whole model list.
+      const salvaged = readCacheLenient(path, T0);
+      expect(salvaged?.catalog.length).toBe(models.length);
+      expect(salvaged?.catalog[0]?.id).toBe(first.id);
+      expect(salvaged?.catalog[0]).not.toHaveProperty("futureModelField");
+      expect(salvaged).not.toHaveProperty("futureEnvelopeField");
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it("retains the superseded generation beside the live file on every rewrite", async () => {
+    const home = await tempHome();
+    try {
+      const path = resolveCachePath(home);
+      const models = catalogModels();
+      await writeCacheAtomic(path, makeEnvelope());
+      // Then: the first write has no previous generation to retain.
+      expect(existsSync(resolveCacheBackupPath(path))).toBe(false);
+      await writeCacheAtomic(path, {
+        ...makeEnvelope(),
+        catalog: models.slice(0, 1),
+      });
+      // And the superseded generation survives one bad write later.
+      const backup = readCache(resolveCacheBackupPath(path), T0);
+      expect(backup?.catalog.length).toBe(models.length);
+      expect(readCache(path, T0)?.catalog.length).toBe(1);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it("loadInitial salvages unknown fields, then the previous generation, then reports corrupt", async () => {
+    const home = await tempHome();
+    try {
+      const path = resolveCachePath(home);
+      const models = catalogModels();
+      const deps = { cachePath: () => path, clock: { now: () => T0 } };
+      // Given: no cache at all — the bootstrap is the only source.
+      expect(loadInitial(deps).origin).toBe("embedded");
+      // When: the live cache carries an unknown field.
+      await writeRaw(
+        path,
+        JSON.stringify({ ...makeEnvelope(), futureEnvelopeField: true }),
+      );
+      const salvaged = loadInitial(deps);
+      // Then: the salvage tier serves it rather than the bootstrap.
+      expect(salvaged.origin).toBe("cache");
+      expect(salvaged.snapshot.catalog.length).toBe(models.length);
+      // When: two good generations exist and the live one is then truncated.
+      await writeCacheAtomic(path, makeEnvelope());
+      await writeCacheAtomic(path, {
+        ...makeEnvelope(),
+        catalog: models.slice(0, 1),
+      });
+      await writeRaw(path, '{"version":1,');
+      const rescued = loadInitial(deps);
+      // Then: the retained previous generation is served.
+      expect(rescued.origin).toBe("cache");
+      expect(rescued.snapshot.catalog.length).toBe(models.length);
+      // When: nothing on disk parses any more.
+      await writeRaw(resolveCacheBackupPath(path), "not json");
+      const broken = loadInitial(deps);
+      // Then: the bootstrap is used, and the load reports the corruption.
+      expect(broken.origin).toBe("corrupt");
+      expect(broken.snapshot.origin).toBe("embedded");
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });
