@@ -9,12 +9,17 @@
  * single-flight logic under the module-size ceiling and gives the mappings a
  * single testable home.
  */
-import { CACHE_ENVELOPE_VERSION } from "./cache.ts";
-import { readCache } from "./cache-parse.ts";
+import { CACHE_ENVELOPE_VERSION, resolveCacheBackupPath } from "./cache.ts";
+import { readCache, readCacheLenient } from "./cache-parse.ts";
 import type { CacheSourceMetadata, CatalogCacheEnvelope } from "./cache.ts";
 import { embeddedCatalogManifest } from "./catalog-loader.ts";
 import type { Clock } from "./sync.ts";
-import type { CatalogModel, DeprecatedEntry, QuarantineRecord, ReconcileResult } from "./types.ts";
+import type {
+  CatalogModel,
+  DeprecatedEntry,
+  QuarantineRecord,
+  ReconcileResult,
+} from "./types.ts";
 
 /** Where the initial snapshot came from; "corrupt" means a bad cache fell back. */
 export type SnapshotOrigin = "embedded" | "cache" | "refreshed" | "corrupt";
@@ -48,7 +53,10 @@ export function embeddedSnapshot(): CatalogSnapshot {
 }
 
 /** Wrap a validated cache envelope into a served snapshot. */
-export function snapshotFromEnvelope(envelope: CatalogCacheEnvelope, origin: SnapshotOrigin): CatalogSnapshot {
+export function snapshotFromEnvelope(
+  envelope: CatalogCacheEnvelope,
+  origin: SnapshotOrigin,
+): CatalogSnapshot {
   return {
     catalog: envelope.catalog,
     deprecated: envelope.deprecated,
@@ -74,7 +82,10 @@ export function envelopeOf(snapshot: CatalogSnapshot): CatalogCacheEnvelope {
 }
 
 /** Build the post-reconcile snapshot: a fresh immutable catalog identity. */
-export function buildSnapshot(result: ReconcileResult, sources: CacheSourceMetadata): CatalogSnapshot {
+export function buildSnapshot(
+  result: ReconcileResult,
+  sources: CacheSourceMetadata,
+): CatalogSnapshot {
   return {
     catalog: result.catalog,
     deprecated: result.deprecated,
@@ -93,18 +104,41 @@ export interface InitialLoadDeps {
 }
 
 /**
- * Read the initial snapshot synchronously: validated cache → embedded, in
- * that order. A missing cache yields the embedded bootstrap; a malformed one
- * falls back to embedded WITHOUT deleting the bad file (origin "corrupt").
+ * Read the initial snapshot synchronously, from the most authoritative source
+ * that still parses: live cache (strict, then lenient) → retained previous
+ * generation (strict, then lenient) → embedded bootstrap.
+ *
+ * The lenient tier drops unknown keys instead of rejecting the whole file, and
+ * the retained previous generation exists so a single bad write cannot cost the
+ * operator their whole model list. Nothing is ever deleted: a file that exists
+ * but yields no usable envelope reports origin "corrupt", while a directory
+ * holding no cache at all reports "embedded".
  */
-export function loadInitial(deps: InitialLoadDeps): { readonly snapshot: CatalogSnapshot; readonly origin: SnapshotOrigin } {
-  try {
-    const envelope = readCache(deps.cachePath(), deps.clock.now());
-    if (envelope !== undefined) {
-      return { snapshot: snapshotFromEnvelope(envelope, "cache"), origin: "cache" };
+export function loadInitial(deps: InitialLoadDeps): {
+  readonly snapshot: CatalogSnapshot;
+  readonly origin: SnapshotOrigin;
+} {
+  const now = deps.clock.now();
+  const primary = deps.cachePath();
+  let sawFile = false;
+  for (const path of [primary, resolveCacheBackupPath(primary)]) {
+    for (const read of [readCache, readCacheLenient]) {
+      try {
+        const envelope = read(path, now);
+        if (envelope !== undefined) {
+          return {
+            snapshot: snapshotFromEnvelope(envelope, "cache"),
+            origin: "cache",
+          };
+        }
+        break;
+      } catch {
+        sawFile = true;
+      }
     }
-  } catch {
-    return { snapshot: embeddedSnapshot(), origin: "corrupt" };
   }
-  return { snapshot: embeddedSnapshot(), origin: "embedded" };
+  return {
+    snapshot: embeddedSnapshot(),
+    origin: sawFile ? "corrupt" : "embedded",
+  };
 }

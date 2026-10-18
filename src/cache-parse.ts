@@ -1,24 +1,41 @@
 /**
- * Strict runtime cache envelope parser.
+ * Runtime cache envelope parser, in two key policies.
  *
- * The cache crosses the boundary as `unknown`, so parse-don't-validate
- * applies recursively: unsupported versions, unknown top-level AND nested
- * `sources` fields, truncation, non-canonical or future timestamps (every
- * persisted instant, not just refreshedAt), impossible transition ordering,
- * duplicate/unsorted ids, unsafe URLs and inconsistent deprecation state are
- * all rejected — a bad cache is never trusted and never deleted. The
- * transition invariant: reconcile never stamps an observation or transition
- * later than the attempt's clock instant, so every persisted timestamp
- * (generatedAt, sources, deprecatedAt/evictedAt, detectedAt) must be at or
- * before the refreshedAt that produced or preserved it.
+ * The cache crosses the boundary as `unknown`, so parse-don't-validate applies
+ * recursively: unsupported versions, truncation, non-canonical or future
+ * timestamps (every persisted instant, not just refreshedAt), impossible
+ * transition ordering, duplicate/unsorted ids, unsafe URLs and inconsistent
+ * deprecation state are all rejected under BOTH policies — a bad cache is never
+ * trusted and never deleted. Only the treatment of unknown keys differs:
+ * "strict" (the default, and the committed-artifact contract) rejects them;
+ * "lenient" (the loader's salvage tier) drops them, because every parser here
+ * rebuilds its result from declared keys alone. The transition invariant:
+ * reconcile never stamps an observation or transition later than the attempt's
+ * clock instant, so every persisted timestamp (generatedAt, sources,
+ * deprecatedAt/evictedAt, detectedAt) must be at or before the refreshedAt that
+ * produced or preserved it.
  */
 import { readFileSync } from "node:fs";
 import { compareIds, renderModelsPayload } from "./catalog.ts";
 import { parseCatalogModel } from "./catalog-parse.ts";
 import { isCanonicalIsoInstant, isRecord, isUnknownArray } from "./guards.ts";
-import { parseDeprecatedFile, parseJsonFile, parseQuarantineFile } from "./state-file.ts";
-import { assertStrictCatalogEntry, assertStrictDeprecatedEntry, assertStrictQuarantineEntry } from "./cache-schema.ts";
-import { CACHE_ENVELOPE_VERSION, CACHE_FILE_NAME, FUTURE_TIMESTAMP_TOLERANCE_MS, CacheError } from "./cache.ts";
+import {
+  parseDeprecatedFile,
+  parseJsonFile,
+  parseQuarantineFile,
+} from "./state-file.ts";
+import {
+  assertCatalogEntry,
+  assertDeprecatedEntry,
+  assertQuarantineEntry,
+} from "./cache-schema.ts";
+import type { KeyPolicy } from "./cache-schema.ts";
+import {
+  CACHE_ENVELOPE_VERSION,
+  CACHE_FILE_NAME,
+  FUTURE_TIMESTAMP_TOLERANCE_MS,
+  CacheError,
+} from "./cache.ts";
 import type { CatalogCacheEnvelope } from "./cache.ts";
 import type { CatalogModel } from "./types.ts";
 
@@ -52,14 +69,21 @@ function assertNotFuture(what: string, iso: string, nowMs: number): void {
 }
 
 /** Reject a persisted instant that claims to be later than refreshedAt. */
-function assertNotAfter(what: string, iso: string, refreshedAtMs: number): void {
+function assertNotAfter(
+  what: string,
+  iso: string,
+  refreshedAtMs: number,
+): void {
   if (Date.parse(iso) > refreshedAtMs) {
     throw new CacheError(`${what} is later than the refresh that produced it`);
   }
 }
 
 /** Require strictly ascending unique ids, matching the deterministic writer. */
-function assertAscendingIds(what: string, entries: readonly { readonly id: string }[]): void {
+function assertAscendingIds(
+  what: string,
+  entries: readonly { readonly id: string }[],
+): void {
   let previous: string | undefined;
   for (const entry of entries) {
     if (previous !== undefined && compareIds(previous, entry.id) >= 0) {
@@ -70,8 +94,18 @@ function assertAscendingIds(what: string, entries: readonly { readonly id: strin
   }
 }
 
-/** Reject a record object carrying keys outside the declared set. */
-function assertExactKeys(what: string, record: Record<string, unknown>, keys: readonly string[]): void {
+/**
+ * Reject a record object carrying keys outside the declared set under the
+ * strict policy; the lenient policy leaves them to be dropped by the rebuilding
+ * parsers.
+ */
+function assertExactKeys(
+  what: string,
+  record: Record<string, unknown>,
+  keys: readonly string[],
+  policy: KeyPolicy,
+): void {
+  if (policy === "lenient") return;
   for (const key of Object.keys(record)) {
     if (!keys.some((declared) => declared === key)) {
       // Fixed category: field names may be attacker-controlled, never echoed.
@@ -81,12 +115,16 @@ function assertExactKeys(what: string, record: Record<string, unknown>, keys: re
 }
 
 /**
- * Read and strictly validate the cache envelope. `undefined` means no cache
- * file exists (a legitimate cold start); any other defect throws CacheError
- * and the caller falls back to the embedded snapshot WITHOUT deleting the
- * file. `now` is the injected clock instant for the future-timestamp window.
+ * Read and validate the cache envelope under one key policy. `undefined` means
+ * no cache file exists (a legitimate cold start); any other defect throws
+ * CacheError and the caller falls back WITHOUT deleting the file. `now` is the
+ * injected clock instant for the future-timestamp window.
  */
-export function readCache(path: string, now: Date): CatalogCacheEnvelope | undefined {
+export function readCache(
+  path: string,
+  now: Date,
+  policy: KeyPolicy = "strict",
+): CatalogCacheEnvelope | undefined {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -104,14 +142,20 @@ export function readCache(path: string, now: Date): CatalogCacheEnvelope | undef
   if (!isRecord(parsed)) {
     throw new CacheError("payload is not an object");
   }
-  assertExactKeys("cache", parsed, ENVELOPE_KEYS);
+  assertExactKeys("cache", parsed, ENVELOPE_KEYS, policy);
   if (parsed.version !== CACHE_ENVELOPE_VERSION) {
     throw new CacheError("unsupported envelope version");
   }
-  const refreshedAt = isCanonicalIsoInstant(parsed.refreshedAt) ? parsed.refreshedAt : undefined;
-  const generatedAt = isCanonicalIsoInstant(parsed.generatedAt) ? parsed.generatedAt : undefined;
+  const refreshedAt = isCanonicalIsoInstant(parsed.refreshedAt)
+    ? parsed.refreshedAt
+    : undefined;
+  const generatedAt = isCanonicalIsoInstant(parsed.generatedAt)
+    ? parsed.generatedAt
+    : undefined;
   if (refreshedAt === undefined || generatedAt === undefined) {
-    throw new CacheError("refreshedAt and generatedAt must be canonical ISO-8601 instants");
+    throw new CacheError(
+      "refreshedAt and generatedAt must be canonical ISO-8601 instants",
+    );
   }
   const nowMs = now.getTime();
   const refreshedAtMs = Date.parse(refreshedAt);
@@ -121,29 +165,43 @@ export function readCache(path: string, now: Date): CatalogCacheEnvelope | undef
   if (!isRecord(parsed.sources)) {
     throw new CacheError("sources must be an object");
   }
-  assertExactKeys("sources", parsed.sources, SOURCES_KEYS);
-  const modelsDevAt = isCanonicalIsoInstant(parsed.sources.modelsDevAt) ? parsed.sources.modelsDevAt : undefined;
-  const liveAt = isCanonicalIsoInstant(parsed.sources.liveAt) ? parsed.sources.liveAt : undefined;
+  assertExactKeys("sources", parsed.sources, SOURCES_KEYS, policy);
+  const modelsDevAt = isCanonicalIsoInstant(parsed.sources.modelsDevAt)
+    ? parsed.sources.modelsDevAt
+    : undefined;
+  const liveAt = isCanonicalIsoInstant(parsed.sources.liveAt)
+    ? parsed.sources.liveAt
+    : undefined;
   if (modelsDevAt === undefined || liveAt === undefined) {
-    throw new CacheError("sources must carry canonical modelsDevAt and liveAt instants");
+    throw new CacheError(
+      "sources must carry canonical modelsDevAt and liveAt instants",
+    );
   }
   // Production stamps ONE observation instant for both sources and refreshedAt;
   // anything else is freshness forgery (a stale observation presented fresh).
   if (modelsDevAt !== refreshedAt || liveAt !== refreshedAt) {
-    throw new CacheError("sources timestamps must equal refreshedAt (one observation instant)");
+    throw new CacheError(
+      "sources timestamps must equal refreshedAt (one observation instant)",
+    );
   }
   if (!isUnknownArray(parsed.catalog)) {
     throw new CacheError("catalog must be an array");
   }
-  parsed.catalog.forEach((raw, index) => assertStrictCatalogEntry(raw, `catalog model ${index}`));
+  parsed.catalog.forEach((raw, index) =>
+    assertCatalogEntry(raw, `catalog model ${index}`, policy),
+  );
   if (!isUnknownArray(parsed.deprecated)) {
     throw new CacheError("deprecated must be an array");
   }
-  parsed.deprecated.forEach((raw, index) => assertStrictDeprecatedEntry(raw, `deprecated ${index}`));
+  parsed.deprecated.forEach((raw, index) =>
+    assertDeprecatedEntry(raw, `deprecated ${index}`, policy),
+  );
   if (!isUnknownArray(parsed.quarantine)) {
     throw new CacheError("quarantine must be an array");
   }
-  parsed.quarantine.forEach((raw, index) => assertStrictQuarantineEntry(raw, `quarantine ${index}`));
+  parsed.quarantine.forEach((raw, index) =>
+    assertQuarantineEntry(raw, `quarantine ${index}`, policy),
+  );
   const catalog: CatalogModel[] = [];
   const seen = new Set<string>();
   let previous: string | undefined;
@@ -162,13 +220,21 @@ export function readCache(path: string, now: Date): CatalogCacheEnvelope | undef
     previous = model.id;
     catalog.push(model);
   }
-  const deprecated = parseStateOrThrow("deprecated", () => parseDeprecatedFile(parsed.deprecated));
-  const quarantine = parseStateOrThrow("quarantine", () => parseQuarantineFile(parsed.quarantine));
+  const deprecated = parseStateOrThrow("deprecated", () =>
+    parseDeprecatedFile(parsed.deprecated),
+  );
+  const quarantine = parseStateOrThrow("quarantine", () =>
+    parseQuarantineFile(parsed.quarantine),
+  );
   assertAscendingIds("deprecated", deprecated);
   assertAscendingIds("quarantine", quarantine);
   for (const entry of deprecated) {
     assertNotFuture("deprecated deprecatedAt", entry.deprecatedAt, nowMs);
-    assertNotAfter("deprecated deprecatedAt", entry.deprecatedAt, refreshedAtMs);
+    assertNotAfter(
+      "deprecated deprecatedAt",
+      entry.deprecatedAt,
+      refreshedAtMs,
+    );
     if (entry.evictedAt !== undefined) {
       assertNotFuture("deprecated evictedAt", entry.evictedAt, nowMs);
       assertNotAfter("deprecated evictedAt", entry.evictedAt, refreshedAtMs);
@@ -183,13 +249,21 @@ export function readCache(path: string, now: Date): CatalogCacheEnvelope | undef
     const present = byId.get(entry.id);
     if (entry.evictedAt === undefined) {
       if (present === undefined) {
-        throw new CacheError("non-evicted deprecated id is missing from the catalog");
+        throw new CacheError(
+          "non-evicted deprecated id is missing from the catalog",
+        );
       }
-      if (renderModelsPayload([entry.model]) !== renderModelsPayload([present])) {
-        throw new CacheError("deprecated entry has a frozen model differing from its catalog entry");
+      if (
+        renderModelsPayload([entry.model]) !== renderModelsPayload([present])
+      ) {
+        throw new CacheError(
+          "deprecated entry has a frozen model differing from its catalog entry",
+        );
       }
     } else if (present !== undefined) {
-      throw new CacheError("evicted deprecated id is still present in the catalog");
+      throw new CacheError(
+        "evicted deprecated id is still present in the catalog",
+      );
     }
   }
   for (const record of quarantine) {
@@ -206,4 +280,17 @@ export function readCache(path: string, now: Date): CatalogCacheEnvelope | undef
     deprecated,
     quarantine,
   };
+}
+
+/**
+ * Salvage read: the same envelope contract with unknown keys dropped instead of
+ * rejected. Used only as the loader's second tier, so a cache written by a
+ * slightly different revision still yields the operator's last model list
+ * rather than the bootstrap snapshot.
+ */
+export function readCacheLenient(
+  path: string,
+  now: Date,
+): CatalogCacheEnvelope | undefined {
+  return readCache(path, now, "lenient");
 }

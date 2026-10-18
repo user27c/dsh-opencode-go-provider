@@ -10,12 +10,20 @@
  * temp file on any failure/abort, and never replaces the prior target after an
  * abort is observed.
  */
-import { open, mkdir, rename, rm } from "node:fs/promises";
+import { copyFile, open, mkdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { renderDeprecatedFile, renderModelsPayload, renderQuarantineFile } from "./catalog.ts";
+import {
+  renderDeprecatedFile,
+  renderModelsPayload,
+  renderQuarantineFile,
+} from "./catalog.ts";
 import { isRecord } from "./guards.ts";
-import type { CatalogModel, DeprecatedEntry, QuarantineRecord } from "./types.ts";
+import type {
+  CatalogModel,
+  DeprecatedEntry,
+  QuarantineRecord,
+} from "./types.ts";
 
 /** The only supported envelope version; anything else is refused. */
 export const CACHE_ENVELOPE_VERSION = 1 as const;
@@ -25,6 +33,9 @@ export const CACHE_DIR_NAME = "dsh-opencode-go-provider" as const;
 
 /** Cache file name inside the provider cache directory. */
 export const CACHE_FILE_NAME = "catalog.json" as const;
+
+/** Suffix of the retained previous generation beside the live cache file. */
+export const CACHE_BACKUP_SUFFIX = ".prev" as const;
 
 /** A persisted instant this far beyond the reading clock is rejected as future. */
 export const FUTURE_TIMESTAMP_TOLERANCE_MS = 5 * 60_000;
@@ -63,12 +74,33 @@ export class CacheError extends Error {
  * disposal races in after the rename, so disk and memory never diverge.
  */
 export type CacheCommitResult =
-  | { readonly kind: "committed" }
-  | { readonly kind: "not-committed" };
+  { readonly kind: "committed" } | { readonly kind: "not-committed" };
 
 /** The cache file path for one DSH home. */
 export function resolveCachePath(dshHome: string): string {
   return join(dshHome, "cache", CACHE_DIR_NAME, CACHE_FILE_NAME);
+}
+
+/**
+ * The retained previous generation beside a cache file. The loader falls back
+ * to it when the live file is unreadable, so one bad write can never cost the
+ * operator their whole model list.
+ */
+export function resolveCacheBackupPath(path: string): string {
+  return `${path}${CACHE_BACKUP_SUFFIX}`;
+}
+
+/**
+ * Retain the current generation as the backup before the rename publishes the
+ * next one. Best-effort by design: a missing previous file (first write) or a
+ * copy failure never blocks or fails the write it is protecting.
+ */
+async function preservePreviousGeneration(path: string): Promise<void> {
+  try {
+    await copyFile(path, resolveCacheBackupPath(path));
+  } catch {
+    // no previous generation yet, or the copy is not possible; the write proceeds
+  }
 }
 
 /**
@@ -81,7 +113,10 @@ export function renderCacheEnvelope(envelope: CatalogCacheEnvelope): string {
     version: envelope.version,
     refreshedAt: envelope.refreshedAt,
     generatedAt: envelope.generatedAt,
-    sources: { modelsDevAt: envelope.sources.modelsDevAt, liveAt: envelope.sources.liveAt },
+    sources: {
+      modelsDevAt: envelope.sources.modelsDevAt,
+      liveAt: envelope.sources.liveAt,
+    },
     catalog: JSON.parse(renderModelsPayload(envelope.catalog)),
     deprecated: JSON.parse(renderDeprecatedFile(envelope.deprecated)),
     quarantine: JSON.parse(renderQuarantineFile(envelope.quarantine)),
@@ -118,7 +153,10 @@ function observeDurability(run: () => Promise<void>): void {
 }
 
 /** Refuse to continue an aborted write; the failure message is fixed. */
-function ensureNotAborted(signal: AbortSignal | undefined, phase: string): void {
+function ensureNotAborted(
+  signal: AbortSignal | undefined,
+  phase: string,
+): void {
   if (signal?.aborted) {
     throw new CacheError(`atomic write aborted before ${phase}`);
   }
@@ -131,7 +169,9 @@ function ensureNotAborted(signal: AbortSignal | undefined, phase: string): void 
  * text can never reach CacheError messages.
  */
 export function sanitizeFsErrorCode(code: unknown): string {
-  return typeof code === "string" && /^[A-Z][A-Z0-9_]{0,31}$/.test(code) ? code : "UNKNOWN";
+  return typeof code === "string" && /^[A-Z][A-Z0-9_]{0,31}$/.test(code)
+    ? code
+    : "UNKNOWN";
 }
 
 /**
@@ -152,7 +192,10 @@ export async function writeCacheAtomic(
 ): Promise<CacheCommitResult> {
   ensureNotAborted(signal, "creating the cache directory");
   const directory = dirname(path);
-  const temp = join(directory, `.${CACHE_FILE_NAME}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
+  const temp = join(
+    directory,
+    `.${CACHE_FILE_NAME}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
+  );
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   let tempCreated = false;
   try {
@@ -168,6 +211,7 @@ export async function writeCacheAtomic(
     await handle.close();
     handle = undefined;
     ensureNotAborted(signal, "renaming over the target");
+    await preservePreviousGeneration(path);
     await rename(temp, path);
     // Commit point: the rename published the new file. The directory
     // durability is detached (observed, never awaited) so the commit fact is
@@ -185,6 +229,8 @@ export async function writeCacheAtomic(
     if (error instanceof CacheError) throw error;
     // A fixed code-fact message: the fs error text may carry absolute paths,
     // and the error.code itself is pattern-validated (never arbitrary text).
-    throw new CacheError(`atomic write failed (${sanitizeFsErrorCode(isRecord(error) ? error.code : undefined)})`);
+    throw new CacheError(
+      `atomic write failed (${sanitizeFsErrorCode(isRecord(error) ? error.code : undefined)})`,
+    );
   }
 }

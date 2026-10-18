@@ -21,7 +21,9 @@ const GATEWAY_ROOTS = ["/zen/go", "/inference/go"] as const;
 
 /** Whether `pathname` sits exactly on one of the gateway roots. */
 function isGatewayPath(pathname: string): boolean {
-  return GATEWAY_ROOTS.some((root) => pathname === root || pathname.startsWith(`${root}/`));
+  return GATEWAY_ROOTS.some(
+    (root) => pathname === root || pathname.startsWith(`${root}/`),
+  );
 }
 
 /**
@@ -47,11 +49,22 @@ export function parseBaseUrl(value: unknown): string | undefined {
 /**
  * Build the live `/models` endpoint from a validated base URL via the URL API
  * (never string concatenation). `undefined` means the base URL is invalid.
+ *
+ * models.dev carries the Chat Completions spelling of the gateway (e.g.
+ * `/inference/go/openai/v1`) while the Go listing is served from the gateway
+ * root (`/inference/go/v1/models`), so the protocol segment is dropped and the
+ * endpoint is rebuilt as `<gateway root>/v1/models` — the same shape
+ * `deriveLiveEndpoint` accepts from a catalog base URL.
  */
 export function buildLiveModelsEndpoint(value: unknown): string | undefined {
   const base = parseBaseUrl(value);
   if (base === undefined) return undefined;
   const url = new URL(base);
-  url.pathname = url.pathname.endsWith("/") ? `${url.pathname}models` : `${url.pathname}/models`;
+  const root = GATEWAY_ROOTS.find(
+    (candidate) =>
+      url.pathname === candidate || url.pathname.startsWith(`${candidate}/`),
+  );
+  if (root === undefined) return undefined;
+  url.pathname = `${root}/v1/models`;
   return url.href;
 }

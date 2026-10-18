@@ -35,9 +35,23 @@ function parseProtocol(value: unknown): Protocol | undefined {
 
 function parsePrice(value: unknown): ModelCost | undefined {
   if (!isRecord(value)) return undefined;
-  if (!isNonnegativeFiniteNumber(value.input) || !isNonnegativeFiniteNumber(value.output)) return undefined;
-  const cacheRead = value.cacheRead === undefined ? undefined : isNonnegativeFiniteNumber(value.cacheRead) ? value.cacheRead : null;
-  const cacheWrite = value.cacheWrite === undefined ? undefined : isNonnegativeFiniteNumber(value.cacheWrite) ? value.cacheWrite : null;
+  if (
+    !isNonnegativeFiniteNumber(value.input) ||
+    !isNonnegativeFiniteNumber(value.output)
+  )
+    return undefined;
+  const cacheRead =
+    value.cacheRead === undefined
+      ? undefined
+      : isNonnegativeFiniteNumber(value.cacheRead)
+        ? value.cacheRead
+        : null;
+  const cacheWrite =
+    value.cacheWrite === undefined
+      ? undefined
+      : isNonnegativeFiniteNumber(value.cacheWrite)
+        ? value.cacheWrite
+        : null;
   if (cacheRead === null || cacheWrite === null) return undefined;
   return {
     input: value.input,
@@ -51,19 +65,27 @@ function parsePrice(value: unknown): ModelCost | undefined {
 function parseTier(value: unknown): CostTier | undefined {
   const base = parsePrice(value);
   if (base === undefined || !isRecord(value)) return undefined;
-  const threshold = isPositiveInteger(value.threshold) ? value.threshold : undefined;
-  const tierType = isString(value.tierType) && value.tierType === "context" ? value.tierType : undefined;
+  const threshold = isPositiveInteger(value.threshold)
+    ? value.threshold
+    : undefined;
+  const tierType =
+    isString(value.tierType) && value.tierType === "context"
+      ? value.tierType
+      : undefined;
   if (threshold === undefined || tierType === undefined) return undefined;
   return { ...base, threshold, tierType };
 }
 
 /** Effort values must be safe, nonempty and unique (nulls are schema-allowed). */
-function parseEffortValues(value: unknown): readonly (string | null)[] | undefined {
+function parseEffortValues(
+  value: unknown,
+): readonly (string | null)[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const seen = new Set<string>();
   for (const entry of value) {
     if (entry === null) continue;
-    if (!isString(entry) || !isSafeModelId(entry) || seen.has(entry)) return undefined;
+    if (!isString(entry) || !isSafeModelId(entry) || seen.has(entry))
+      return undefined;
     seen.add(entry);
   }
   return value;
@@ -78,8 +100,18 @@ function parseReasoningOption(value: unknown): ReasoningOption | undefined {
     return { kind: "effort", values };
   }
   if (value.kind === "budgetTokens") {
-    const min = value.min === undefined ? undefined : isNonnegativeFiniteNumber(value.min) && Number.isInteger(value.min) ? value.min : null;
-    const max = value.max === undefined ? undefined : isNonnegativeFiniteNumber(value.max) && Number.isInteger(value.max) ? value.max : null;
+    const min =
+      value.min === undefined
+        ? undefined
+        : isNonnegativeFiniteNumber(value.min) && Number.isInteger(value.min)
+          ? value.min
+          : null;
+    const max =
+      value.max === undefined
+        ? undefined
+        : isNonnegativeFiniteNumber(value.max) && Number.isInteger(value.max)
+          ? value.max
+          : null;
     if (min === null || max === null) return undefined;
     if (min !== undefined && max !== undefined && min > max) return undefined;
     return {
@@ -97,7 +129,9 @@ function parseInterleaved(value: unknown): InterleavedField | undefined {
 }
 
 /** Input modalities must be documented literals, each listed once. */
-function parseInputModalities(value: unknown): readonly ModalityLiteral[] | undefined {
+function parseInputModalities(
+  value: unknown,
+): readonly ModalityLiteral[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) return undefined;
   const seen = new Set<string>();
@@ -118,14 +152,27 @@ export function parseCatalogModel(value: unknown): CatalogModel | undefined {
   if (!isRecord(value)) return undefined;
   const id = isSafeModelId(value.id) ? value.id : undefined;
   const name = isSafeText(value.name) ? value.name : undefined;
+  const family = isSafeText(value.family) ? value.family : undefined;
   const baseUrl = parseBaseUrl(value.baseUrl);
   const provider = isString(value.provider) ? value.provider : undefined;
   const protocol = parseProtocol(value.protocol);
-  const contextWindow = isPositiveInteger(value.contextWindow) ? value.contextWindow : undefined;
-  const maxTokens = isPositiveInteger(value.maxTokens) ? value.maxTokens : undefined;
+  const contextWindow = isPositiveInteger(value.contextWindow)
+    ? value.contextWindow
+    : undefined;
+  const maxTokens = isPositiveInteger(value.maxTokens)
+    ? value.maxTokens
+    : undefined;
   const reasoning = isBoolean(value.reasoning) ? value.reasoning : undefined;
-  if (id === undefined || name === undefined || baseUrl === undefined || provider !== PROVIDER_ID ||
-      protocol === undefined || contextWindow === undefined || maxTokens === undefined || reasoning === undefined) {
+  if (
+    id === undefined ||
+    name === undefined ||
+    baseUrl === undefined ||
+    provider !== PROVIDER_ID ||
+    protocol === undefined ||
+    contextWindow === undefined ||
+    maxTokens === undefined ||
+    reasoning === undefined
+  ) {
     return undefined;
   }
   const input = parseInputModalities(value.input);
@@ -169,11 +216,16 @@ export function parseCatalogModel(value: unknown): CatalogModel | undefined {
     }
     reasoningOptions = options;
   }
-  const interleaved = value.interleaved === undefined ? undefined : parseInterleaved(value.interleaved);
-  if (value.interleaved !== undefined && interleaved === undefined) return undefined;
+  const interleaved =
+    value.interleaved === undefined
+      ? undefined
+      : parseInterleaved(value.interleaved);
+  if (value.interleaved !== undefined && interleaved === undefined)
+    return undefined;
   return {
     id,
     name,
+    ...(family === undefined ? {} : { family }),
     protocol,
     provider: PROVIDER_ID,
     baseUrl,
