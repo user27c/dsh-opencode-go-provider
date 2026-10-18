@@ -21,12 +21,40 @@ import { isRecord } from "../../src/guards.ts";
 declare global {
   interface Window {
     __ModuleLoader__?: {
-      load(options: { id: string; factory: (require: (specifier: string) => unknown) => unknown }): unknown;
+      load(options: {
+        id: string;
+        factory: (require: (specifier: string) => unknown) => unknown;
+      }): unknown;
     };
   }
 }
 
 const loaded = new Map<string, unknown>();
+
+/**
+ * Inert stand-in for the primitives kit's exports.
+ *
+ * The real `@deepseek-ai/dsh-client-ui-primitives` bundle cannot be loaded in
+ * this repo: its package.json declares no dependencies even though
+ * `lib/index.js` imports clsx, simple-icons, katex and friends, so nothing
+ * resolves them here. The host's locale bundle requires the kit only to draw
+ * an icon inside its language row, which this suite never mounts, so a lazy
+ * component stub satisfies the bundle contract without dragging a whole
+ * browser UI tree into jsdom.
+ */
+function createPrimitivesStub(): Record<string, unknown> {
+  const components = new Map<string, () => null>();
+  return new Proxy({} as Record<string, unknown>, {
+    get: (_target, key) => {
+      if (typeof key !== "string") return undefined;
+      const existing = components.get(key);
+      if (existing !== undefined) return existing;
+      const inert = () => null;
+      components.set(key, inert);
+      return inert;
+    },
+  });
+}
 
 /** The `require` contract each bundle's factory consumes. */
 async function installLoader(): Promise<void> {
@@ -34,7 +62,8 @@ async function installLoader(): Promise<void> {
   const uiSlots = await import("@deepseek-ai/dsh-client-ui-slots");
   const react = await import("react");
   const jsxRuntime = await import("react/jsx-runtime");
-  const primitives = await import("@deepseek-ai/dsh-client-ui-primitives");
+  const clientStore = await import("@deepseek-ai/dsh-client-store");
+  const primitives = createPrimitivesStub();
   let runtimeExports: unknown;
   window.__ModuleLoader__ = {
     load: ({ id, factory }) => {
@@ -50,6 +79,12 @@ async function installLoader(): Promise<void> {
             return react;
           case "react/jsx-runtime":
             return jsxRuntime;
+          // The host's locale bundle pulls in the client store (a plain ESM
+          // package whose zustand/immer engine resolves here) and the
+          // primitives kit, which is served as an inert stub because the real
+          // bundle is not loadable in this repo (see createPrimitivesStub).
+          case "@deepseek-ai/dsh-client-store":
+            return clientStore;
           case "@deepseek-ai/dsh-client-ui-primitives":
             return primitives;
           case "@deepseek-ai/dsh-client-runtime/client": {
@@ -89,7 +124,13 @@ export interface LoadedClientModules {
 export async function loadClientModules(): Promise<LoadedClientModules> {
   await installLoader();
   return {
-    SlotRegistry: bundleMember("@deepseek-ai/dsh-client-runtime", "SlotRegistry") as typeof SlotRegistry,
-    LocaleRuntime: bundleMember("@deepseek-ai/dsh-client-locale", "LocaleRuntime") as typeof LocaleRuntime,
+    SlotRegistry: bundleMember(
+      "@deepseek-ai/dsh-client-runtime",
+      "SlotRegistry",
+    ) as typeof SlotRegistry,
+    LocaleRuntime: bundleMember(
+      "@deepseek-ai/dsh-client-locale",
+      "LocaleRuntime",
+    ) as typeof LocaleRuntime,
   };
 }
