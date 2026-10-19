@@ -62,7 +62,9 @@ describe("canonical ISO timestamp validation", () => {
 
   it("rejects non-canonical ISO strings such as a missing milliseconds field", () => {
     // Given: deprecatedAt without the .000Z milliseconds.
-    const state = [{ id: "gamma", deprecatedAt: "2026-08-14T00:00:00Z", model: VALID_MODEL }];
+    const state = [
+      { id: "gamma", deprecatedAt: "2026-08-14T00:00:00Z", model: VALID_MODEL },
+    ];
     // Then: the boundary requires the canonical form.
     expect(() => parseDeprecatedFile(state)).toThrow(StateFileParseError);
   });
@@ -82,7 +84,12 @@ describe("canonical ISO timestamp validation", () => {
   it("rejects malformed detectedAt in quarantine records", () => {
     // Given: a quarantine record with a malformed detectedAt.
     const records = [
-      { id: "x", detectedAt: "later", source: "live", reasonCode: "NO_MODELS_DEV_METADATA" },
+      {
+        id: "x",
+        detectedAt: "later",
+        source: "live",
+        reasonCode: "NO_MODELS_DEV_METADATA",
+      },
     ];
     // Then: the boundary fails.
     expect(() => parseQuarantineFile(records)).toThrow(StateFileParseError);
@@ -92,8 +99,18 @@ describe("canonical ISO timestamp validation", () => {
 describe("availability marker validation", () => {
   it("accepts unverified and verified manifests", () => {
     // Given: both availability shapes.
-    const unverified = { generatedAt: "2026-08-14T00:00:00.000Z", provenance: "p", availability: { kind: "unverified" }, models: [] };
-    const verified = { generatedAt: "2026-08-14T00:00:00.000Z", provenance: "p", availability: { kind: "verified", liveSource: "live" }, models: [] };
+    const unverified = {
+      generatedAt: "2026-08-14T00:00:00.000Z",
+      provenance: "p",
+      availability: { kind: "unverified" },
+      models: [],
+    };
+    const verified = {
+      generatedAt: "2026-08-14T00:00:00.000Z",
+      provenance: "p",
+      availability: { kind: "verified", liveSource: "live" },
+      models: [],
+    };
     // When: the boundary parser consumes them.
     const a = parseModelsManifest(unverified);
     const b = parseModelsManifest(verified);
@@ -104,8 +121,17 @@ describe("availability marker validation", () => {
 
   it("rejects a manifest without availability or with an unknown kind", () => {
     // Given: manifests missing or corrupting the availability marker.
-    const missing = { generatedAt: "2026-08-14T00:00:00.000Z", provenance: "p", models: [] };
-    const unknown = { generatedAt: "2026-08-14T00:00:00.000Z", provenance: "p", availability: { kind: "maybe" }, models: [] };
+    const missing = {
+      generatedAt: "2026-08-14T00:00:00.000Z",
+      provenance: "p",
+      models: [],
+    };
+    const unknown = {
+      generatedAt: "2026-08-14T00:00:00.000Z",
+      provenance: "p",
+      availability: { kind: "maybe" },
+      models: [],
+    };
     // Then: the boundary fails closed.
     expect(() => parseModelsManifest(missing)).toThrow(StateFileParseError);
     expect(() => parseModelsManifest(unknown)).toThrow(StateFileParseError);
@@ -115,10 +141,17 @@ describe("availability marker validation", () => {
 describe("patches boundary", () => {
   it("accepts an empty patch map and rejects unknown protocol keys", () => {
     // Given: empty patches and a patch under an unknown protocol.
-    expect(parsePatchesFile({})).toEqual({ baseUrlByProtocol: {} });
-    expect(() => parsePatchesFile({ baseUrlByProtocol: { "future-protocol": { baseUrl: "x", evidence: "y" } } })).toThrow(
-      StateFileParseError,
-    );
+    expect(parsePatchesFile({})).toEqual({
+      baseUrlByProtocol: {},
+      modelsById: new Map(),
+    });
+    expect(() =>
+      parsePatchesFile({
+        baseUrlByProtocol: {
+          "future-protocol": { baseUrl: "x", evidence: "y" },
+        },
+      }),
+    ).toThrow(StateFileParseError);
   });
 });
 
@@ -138,8 +171,18 @@ describe("duplicate and mismatched identity enforcement", () => {
   it("rejects duplicate quarantine ids", () => {
     // Given: a quarantine file with the same id twice.
     const records = [
-      { id: "x", detectedAt: "2026-08-14T00:00:00.000Z", source: "live", reasonCode: "NO_MODELS_DEV_METADATA" },
-      { id: "x", detectedAt: "2026-08-14T00:00:00.001Z", source: "live", reasonCode: "NO_MODELS_DEV_METADATA" },
+      {
+        id: "x",
+        detectedAt: "2026-08-14T00:00:00.000Z",
+        source: "live",
+        reasonCode: "NO_MODELS_DEV_METADATA",
+      },
+      {
+        id: "x",
+        detectedAt: "2026-08-14T00:00:00.001Z",
+        source: "live",
+        reasonCode: "NO_MODELS_DEV_METADATA",
+      },
     ];
     // Then: the boundary rejects the duplicate.
     expect(() => parseQuarantineFile(records)).toThrow(StateFileParseError);
@@ -148,8 +191,16 @@ describe("duplicate and mismatched identity enforcement", () => {
   it("rejects duplicate deprecated ids", () => {
     // Given: a deprecated file with the same id twice.
     const state = [
-      { id: "gamma", deprecatedAt: "2026-08-14T00:00:00.000Z", model: VALID_MODEL },
-      { id: "gamma", deprecatedAt: "2026-08-14T00:00:00.001Z", model: VALID_MODEL },
+      {
+        id: "gamma",
+        deprecatedAt: "2026-08-14T00:00:00.000Z",
+        model: VALID_MODEL,
+      },
+      {
+        id: "gamma",
+        deprecatedAt: "2026-08-14T00:00:00.001Z",
+        model: VALID_MODEL,
+      },
     ];
     // Then: the boundary rejects the duplicate.
     expect(() => parseDeprecatedFile(state)).toThrow(StateFileParseError);
@@ -157,7 +208,13 @@ describe("duplicate and mismatched identity enforcement", () => {
 
   it("rejects deprecated entries whose id differs from the frozen model id", () => {
     // Given: a deprecated entry whose entry id is "gamma" but model id is "beta".
-    const state = [{ id: "gamma", deprecatedAt: "2026-08-14T00:00:00.000Z", model: { ...VALID_MODEL, id: "beta" } }];
+    const state = [
+      {
+        id: "gamma",
+        deprecatedAt: "2026-08-14T00:00:00.000Z",
+        model: { ...VALID_MODEL, id: "beta" },
+      },
+    ];
     // Then: the mismatch is rejected.
     expect(() => parseDeprecatedFile(state)).toThrow(StateFileParseError);
   });
@@ -170,8 +227,17 @@ describe("duplicate and mismatched identity enforcement", () => {
       availability: { kind: "unverified" },
       models: [{ ...VALID_MODEL, id: "bad id" }],
     };
-    const quarantine = [{ id: "bad\u0000id", detectedAt: "2026-08-14T00:00:00.000Z", source: "live", reasonCode: "NO_MODELS_DEV_METADATA" }];
-    const deprecated = [{ id: " ", deprecatedAt: "2026-08-14T00:00:00.000Z", model: VALID_MODEL }];
+    const quarantine = [
+      {
+        id: "bad\u0000id",
+        detectedAt: "2026-08-14T00:00:00.000Z",
+        source: "live",
+        reasonCode: "NO_MODELS_DEV_METADATA",
+      },
+    ];
+    const deprecated = [
+      { id: " ", deprecatedAt: "2026-08-14T00:00:00.000Z", model: VALID_MODEL },
+    ];
     // Then: every boundary rejects the unsafe id.
     expect(() => parseModelsManifest(manifest)).toThrow(StateFileParseError);
     expect(() => parseQuarantineFile(quarantine)).toThrow(StateFileParseError);
@@ -192,9 +258,15 @@ describe("numeric and modality state validation", () => {
       models,
     });
     // Then: each is rejected rather than preserved as impossible data.
-    expect(() => parseModelsManifest(manifest([zero]))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest([negative]))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest([fractional]))).toThrow(StateFileParseError);
+    expect(() => parseModelsManifest(manifest([zero]))).toThrow(
+      StateFileParseError,
+    );
+    expect(() => parseModelsManifest(manifest([negative]))).toThrow(
+      StateFileParseError,
+    );
+    expect(() => parseModelsManifest(manifest([fractional]))).toThrow(
+      StateFileParseError,
+    );
   });
 
   it("rejects negative prices and impossible tier thresholds", () => {
@@ -205,11 +277,21 @@ describe("numeric and modality state validation", () => {
     };
     const badThreshold = {
       ...VALID_MODEL,
-      cost: { input: 1, output: 2, tiers: [{ input: 1, output: 2, threshold: 0, tierType: "context" }] },
+      cost: {
+        input: 1,
+        output: 2,
+        tiers: [{ input: 1, output: 2, threshold: 0, tierType: "context" }],
+      },
     };
     const badTierType = {
       ...VALID_MODEL,
-      cost: { input: 1, output: 2, tiers: [{ input: 1, output: 2, threshold: 1000, tierType: "characters" }] },
+      cost: {
+        input: 1,
+        output: 2,
+        tiers: [
+          { input: 1, output: 2, threshold: 1000, tierType: "characters" },
+        ],
+      },
     };
     const manifest = (models: unknown[]) => ({
       generatedAt: "2026-08-14T00:00:00.000Z",
@@ -218,9 +300,15 @@ describe("numeric and modality state validation", () => {
       models,
     });
     // Then: each is rejected.
-    expect(() => parseModelsManifest(manifest([negativePrice]))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest([badThreshold]))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest([badTierType]))).toThrow(StateFileParseError);
+    expect(() => parseModelsManifest(manifest([negativePrice]))).toThrow(
+      StateFileParseError,
+    );
+    expect(() => parseModelsManifest(manifest([badThreshold]))).toThrow(
+      StateFileParseError,
+    );
+    expect(() => parseModelsManifest(manifest([badTierType]))).toThrow(
+      StateFileParseError,
+    );
   });
 
   it("rejects invalid and duplicate modalities", () => {
@@ -234,8 +322,12 @@ describe("numeric and modality state validation", () => {
       models,
     });
     // Then: both are rejected.
-    expect(() => parseModelsManifest(manifest([unknownModality]))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest([duplicated]))).toThrow(StateFileParseError);
+    expect(() => parseModelsManifest(manifest([unknownModality]))).toThrow(
+      StateFileParseError,
+    );
+    expect(() => parseModelsManifest(manifest([duplicated]))).toThrow(
+      StateFileParseError,
+    );
   });
 
   it("rejects impossible reasoning budgets and unsafe effort values", () => {
@@ -255,16 +347,29 @@ describe("numeric and modality state validation", () => {
       models,
     });
     // Then: each is rejected.
-    expect(() => parseModelsManifest(manifest([invertedBudget]))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest([blankEffort]))).toThrow(StateFileParseError);
+    expect(() => parseModelsManifest(manifest([invertedBudget]))).toThrow(
+      StateFileParseError,
+    );
+    expect(() => parseModelsManifest(manifest([blankEffort]))).toThrow(
+      StateFileParseError,
+    );
   });
 });
 
 describe("provenance and eviction tombstone", () => {
   it("requires a nonempty provenance string and returns it", () => {
     // Given: manifests with missing or empty provenance.
-    const missing = { generatedAt: "2026-08-14T00:00:00.000Z", availability: { kind: "unverified" }, models: [] };
-    const empty = { generatedAt: "2026-08-14T00:00:00.000Z", provenance: "  ", availability: { kind: "unverified" }, models: [] };
+    const missing = {
+      generatedAt: "2026-08-14T00:00:00.000Z",
+      availability: { kind: "unverified" },
+      models: [],
+    };
+    const empty = {
+      generatedAt: "2026-08-14T00:00:00.000Z",
+      provenance: "  ",
+      availability: { kind: "unverified" },
+      models: [],
+    };
     // Then: the boundary rejects both and returns the provenance when valid.
     expect(() => parseModelsManifest(missing)).toThrow(StateFileParseError);
     expect(() => parseModelsManifest(empty)).toThrow(StateFileParseError);
@@ -295,7 +400,14 @@ describe("provenance and eviction tombstone", () => {
 
   it("rejects a malformed evictedAt tombstone", () => {
     // Given: a deprecated entry with a non-canonical evictedAt.
-    const state = [{ id: "gamma", deprecatedAt: "2026-08-14T00:00:00.000Z", evictedAt: "someday", model: VALID_MODEL }];
+    const state = [
+      {
+        id: "gamma",
+        deprecatedAt: "2026-08-14T00:00:00.000Z",
+        evictedAt: "someday",
+        model: VALID_MODEL,
+      },
+    ];
     // Then: the boundary rejects it.
     expect(() => parseDeprecatedFile(state)).toThrow(StateFileParseError);
   });
@@ -307,7 +419,14 @@ describe("eviction tombstone chronology", () => {
 
   it("rejects an evictedAt before deprecatedAt", () => {
     // Given: a tombstone earlier than the grace entry itself.
-    const state = [{ id: "gamma", deprecatedAt: BASE, evictedAt: "2026-08-13T00:00:00.000Z", model: VALID_MODEL }];
+    const state = [
+      {
+        id: "gamma",
+        deprecatedAt: BASE,
+        evictedAt: "2026-08-13T00:00:00.000Z",
+        model: VALID_MODEL,
+      },
+    ];
     // Then: the state boundary fails closed.
     expect(() => parseDeprecatedFile(state)).toThrow(StateFileParseError);
   });
@@ -315,14 +434,28 @@ describe("eviction tombstone chronology", () => {
   it("rejects an evictedAt exactly at the 14-day boundary", () => {
     // Given: a tombstone at exactly deprecatedAt + 14 days (reconciliation
     // evicts only strictly after the boundary).
-    const state = [{ id: "gamma", deprecatedAt: BASE, evictedAt: "2026-08-28T00:00:00.000Z", model: VALID_MODEL }];
+    const state = [
+      {
+        id: "gamma",
+        deprecatedAt: BASE,
+        evictedAt: "2026-08-28T00:00:00.000Z",
+        model: VALID_MODEL,
+      },
+    ];
     // Then: the boundary tombstone is rejected.
     expect(() => parseDeprecatedFile(state)).toThrow(StateFileParseError);
   });
 
   it("accepts only an evictedAt strictly after the 14-day boundary", () => {
     // Given: a tombstone 1ms past the boundary, matching the `> 14 days` rule.
-    const state = [{ id: "gamma", deprecatedAt: BASE, evictedAt: AFTER_14D_PLUS_1MS, model: VALID_MODEL }];
+    const state = [
+      {
+        id: "gamma",
+        deprecatedAt: BASE,
+        evictedAt: AFTER_14D_PLUS_1MS,
+        model: VALID_MODEL,
+      },
+    ];
     // When: the state boundary parses it.
     const parsed = parseDeprecatedFile(state);
     // Then: the tombstone round-trips.
@@ -340,17 +473,34 @@ describe("URL and text boundary validation", () => {
       models: [{ ...VALID_MODEL, baseUrl }],
     });
     // Then: http, lookalike hosts and unrelated paths are all rejected.
-    expect(() => parseModelsManifest(manifest("http://opencode.ai/zen/go"))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest("https://opencode.ai.evil.com/zen/go"))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest("https://opencode.ai/other"))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest("https://user:pass@opencode.ai/zen/go"))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest("https://opencode.ai/zen/go?x=1"))).toThrow(StateFileParseError);
+    expect(() =>
+      parseModelsManifest(manifest("http://opencode.ai/zen/go")),
+    ).toThrow(StateFileParseError);
+    expect(() =>
+      parseModelsManifest(manifest("https://opencode.ai.evil.com/zen/go")),
+    ).toThrow(StateFileParseError);
+    expect(() =>
+      parseModelsManifest(manifest("https://opencode.ai/other")),
+    ).toThrow(StateFileParseError);
+    expect(() =>
+      parseModelsManifest(manifest("https://user:pass@opencode.ai/zen/go")),
+    ).toThrow(StateFileParseError);
+    expect(() =>
+      parseModelsManifest(manifest("https://opencode.ai/zen/go?x=1")),
+    ).toThrow(StateFileParseError);
   });
 
   it("rejects non-OpenCode-Go patches base URLs", () => {
     // Given: a patch whose baseUrl is not the /zen/go family.
     expect(() =>
-      parsePatchesFile({ baseUrlByProtocol: { "anthropic-messages": { baseUrl: "http://opencode.ai/zen/go", evidence: "docs" } } }),
+      parsePatchesFile({
+        baseUrlByProtocol: {
+          "anthropic-messages": {
+            baseUrl: "http://opencode.ai/zen/go",
+            evidence: "docs",
+          },
+        },
+      }),
     ).toThrow(StateFileParseError);
   });
 
@@ -363,9 +513,15 @@ describe("URL and text boundary validation", () => {
       models: name === undefined ? [] : [{ ...VALID_MODEL, name }],
     });
     // Then: control-bearing text is rejected at the boundary.
-    expect(() => parseModelsManifest(manifest("meta\u0000data"))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest("p", "GPT\u0001"))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest("p", "   "))).toThrow(StateFileParseError);
+    expect(() => parseModelsManifest(manifest("meta\u0000data"))).toThrow(
+      StateFileParseError,
+    );
+    expect(() => parseModelsManifest(manifest("p", "GPT\u0001"))).toThrow(
+      StateFileParseError,
+    );
+    expect(() => parseModelsManifest(manifest("p", "   "))).toThrow(
+      StateFileParseError,
+    );
   });
 
   it("rejects empty or control-character interleaved fields", () => {
@@ -377,14 +533,25 @@ describe("URL and text boundary validation", () => {
       models: [{ ...VALID_MODEL, interleaved: { field } }],
     });
     // Then: both are rejected.
-    expect(() => parseModelsManifest(manifest(""))).toThrow(StateFileParseError);
-    expect(() => parseModelsManifest(manifest("reasoning\u0001"))).toThrow(StateFileParseError);
+    expect(() => parseModelsManifest(manifest(""))).toThrow(
+      StateFileParseError,
+    );
+    expect(() => parseModelsManifest(manifest("reasoning\u0001"))).toThrow(
+      StateFileParseError,
+    );
   });
 
   it("rejects control-character patch evidence", () => {
     // Given: a patch whose evidence contains a control character.
     expect(() =>
-      parsePatchesFile({ baseUrlByProtocol: { "anthropic-messages": { baseUrl: "https://opencode.ai/zen/go", evidence: "doc\u0000s" } } }),
+      parsePatchesFile({
+        baseUrlByProtocol: {
+          "anthropic-messages": {
+            baseUrl: "https://opencode.ai/zen/go",
+            evidence: "doc\u0000s",
+          },
+        },
+      }),
     ).toThrow(StateFileParseError);
   });
 });
