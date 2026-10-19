@@ -131,9 +131,16 @@ interface BaseUrlPatch {
   readonly baseUrl: string;
   readonly evidence: string;
 }
+/** One curated catalog entry for a live id that models.dev cannot describe yet. */
+interface CuratedModelPatch {
+  readonly model: CatalogModel;
+  readonly evidence: string;
+}
 /** Curated patch layer; ships near-empty and grows only on evidenced need. */
 interface Patches {
   readonly baseUrlByProtocol: Readonly<Partial<Record<Protocol, BaseUrlPatch>>>;
+  /** Fully derived catalog entries keyed by id, each carrying its evidence. */
+  readonly modelsById: ReadonlyMap<string, CuratedModelPatch>;
 }
 /** Parsed models.dev model record (valid subset of the provider's models). */
 interface ModelsDevModelMetadata {
