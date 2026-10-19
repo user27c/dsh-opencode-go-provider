@@ -265,5 +265,14 @@ export function renderPatchesFile(patches: Patches): string {
       evidence: patch.evidence,
     };
   }
-  return renderJson({ baseUrlByProtocol });
+  const modelsById: Record<string, unknown> = {};
+  for (const id of [...patches.modelsById.keys()].sort(compareIds)) {
+    const patch = patches.modelsById.get(id);
+    if (patch === undefined) continue;
+    modelsById[id] = {
+      model: renderCatalogModel(patch.model),
+      evidence: patch.evidence,
+    };
+  }
+  return renderJson({ baseUrlByProtocol, modelsById });
 }

@@ -85,6 +85,11 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   for (const id of [...liveSet].sort()) {
     const metadata = provider.models.get(id);
     if (metadata === undefined) {
+      const curated = patches.modelsById.get(id);
+      if (curated !== undefined) {
+        catalog.push(curated.model);
+        continue;
+      }
       const invalid = provider.invalid.get(id);
       recordQuarantine(id, "live", invalid ?? "NO_MODELS_DEV_METADATA");
       continue;

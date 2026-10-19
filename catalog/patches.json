@@ -4,5 +4,201 @@
       "baseUrl": "https://opencode.ai/zen/go",
       "evidence": "opencode.ai/docs/go endpoint table 2026-08-14: @ai-sdk/anthropic endpoint https://opencode.ai/zen/go/v1/messages implies SDK base URL without the /v1 path"
     }
+  },
+  "modelsById": {
+    "glm-5.1": {
+      "model": {
+        "id": "glm-5.1",
+        "name": "GLM-5.1",
+        "family": "glm",
+        "protocol": "openai-completions",
+        "provider": "opencode-go",
+        "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+        "input": [
+          "text"
+        ],
+        "contextWindow": 1000000,
+        "maxTokens": 131072,
+        "reasoning": true,
+        "reasoningOptions": [
+          {
+            "kind": "effort",
+            "values": [
+              "high",
+              "max"
+            ]
+          }
+        ],
+        "interleaved": {
+          "field": "reasoning_content"
+        }
+      },
+      "evidence": "Probed 2026-10-19: live /v1/models lists this id and openai-completions chat/completions returned HTTP 200. Capacity and reasoning options mirror GLM-5.2 until models.dev publishes metadata."
+    },
+    "grok-4.6": {
+      "model": {
+        "id": "grok-4.6",
+        "name": "Grok 4.6",
+        "family": "grok",
+        "protocol": "openai-responses",
+        "provider": "opencode-go",
+        "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "contextWindow": 500000,
+        "maxTokens": 500000,
+        "reasoning": true,
+        "reasoningOptions": [
+          {
+            "kind": "effort",
+            "values": [
+              "low",
+              "medium",
+              "high",
+              "xhigh"
+            ]
+          }
+        ]
+      },
+      "evidence": "Probed 2026-10-19: live /v1/models lists this id and the openai-responses endpoint returned HTTP 200. Capacity and reasoning options mirror Grok 4.7 until models.dev publishes metadata."
+    },
+    "kimi-k2.6": {
+      "model": {
+        "id": "kimi-k2.6",
+        "name": "Kimi K2.6",
+        "family": "kimi",
+        "protocol": "openai-completions",
+        "provider": "opencode-go",
+        "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+        "input": [
+          "text",
+          "image",
+          "video"
+        ],
+        "contextWindow": 262144,
+        "maxTokens": 262144,
+        "reasoning": true,
+        "reasoningOptions": [
+          {
+            "kind": "toggle"
+          }
+        ],
+        "interleaved": {
+          "field": "reasoning_content"
+        }
+      },
+      "evidence": "Probed 2026-10-19: live /v1/models lists this id, chat/completions rejected a 1000001-token request with 'maximum context length is 262144 tokens', and stays reachable. Output limit and options mirror Kimi K2.7 Code until models.dev publishes metadata."
+    },
+    "minimax-m2.5": {
+      "model": {
+        "id": "minimax-m2.5",
+        "name": "MiniMax-M2.5",
+        "family": "minimax",
+        "protocol": "anthropic-messages",
+        "provider": "opencode-go",
+        "baseUrl": "https://opencode.ai/zen/go",
+        "input": [
+          "text"
+        ],
+        "contextWindow": 204800,
+        "maxTokens": 131072,
+        "reasoning": true,
+        "reasoningOptions": [
+          {
+            "kind": "toggle"
+          }
+        ]
+      },
+      "evidence": "Probed 2026-10-19: live /v1/models lists this id and the anthropic-messages endpoint rejected only max_tokens above 196608, proving reachability. Capacity and options mirror MiniMax-M2.7 until models.dev publishes metadata."
+    },
+    "omen-alpha": {
+      "model": {
+        "id": "omen-alpha",
+        "name": "Omen Alpha",
+        "family": "omen",
+        "protocol": "openai-completions",
+        "provider": "opencode-go",
+        "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+        "input": [
+          "text"
+        ],
+        "contextWindow": 131072,
+        "maxTokens": 131072,
+        "reasoning": true,
+        "reasoningOptions": [
+          {
+            "kind": "toggle"
+          }
+        ]
+      },
+      "evidence": "Probed 2026-10-19: live /v1/models lists this id, chat/completions returned HTTP 200, and an oversized max_tokens was rejected with '限制数值范围[1,131072]'. Context window is held at the same ceiling until models.dev publishes metadata."
+    },
+    "qwen3.6-plus": {
+      "model": {
+        "id": "qwen3.6-plus",
+        "name": "Qwen3.6 Plus",
+        "family": "qwen",
+        "protocol": "anthropic-messages",
+        "provider": "opencode-go",
+        "baseUrl": "https://opencode.ai/zen/go",
+        "input": [
+          "text",
+          "image",
+          "video"
+        ],
+        "contextWindow": 1000000,
+        "maxTokens": 65536,
+        "reasoning": true,
+        "reasoningOptions": [
+          {
+            "kind": "toggle"
+          },
+          {
+            "kind": "budgetTokens",
+            "max": 262144
+          }
+        ]
+      },
+      "evidence": "Probed 2026-10-19: live /v1/models lists this id and the anthropic-messages endpoint returned HTTP 200. Capacity and options mirror Qwen3.7 Plus until models.dev publishes metadata."
+    },
+    "qwen3.7-max": {
+      "model": {
+        "id": "qwen3.7-max",
+        "name": "Qwen3.7 Max",
+        "family": "qwen",
+        "protocol": "anthropic-messages",
+        "provider": "opencode-go",
+        "baseUrl": "https://opencode.ai/zen/go",
+        "input": [
+          "text",
+          "image",
+          "video"
+        ],
+        "contextWindow": 1000000,
+        "maxTokens": 131072,
+        "reasoning": true,
+        "reasoningOptions": [
+          {
+            "kind": "toggle"
+          },
+          {
+            "kind": "effort",
+            "values": [
+              "low",
+              "medium",
+              "xhigh"
+            ]
+          },
+          {
+            "kind": "budgetTokens",
+            "max": 262144
+          }
+        ]
+      },
+      "evidence": "Probed 2026-10-19: live /v1/models lists this id and the anthropic-messages endpoint returned HTTP 200. Capacity and options mirror Qwen3.8 Max until models.dev publishes metadata."
+    }
   }
 }

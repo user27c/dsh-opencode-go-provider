@@ -8,8 +8,19 @@
  * persisted timestamp must be a canonical finite ISO-8601 instant, every id
  * must be a safe canonical model id, and duplicate ids are rejected.
  */
-import { isCanonicalIsoInstant, isRecord, isSafeModelId, isSafeText, isString, isUnknownArray } from "./guards.ts";
-import { PROTOCOLS, QUARANTINE_REASON_CODES, QUARANTINE_SOURCES } from "./types.ts";
+import {
+  isCanonicalIsoInstant,
+  isRecord,
+  isSafeModelId,
+  isSafeText,
+  isString,
+  isUnknownArray,
+} from "./guards.ts";
+import {
+  PROTOCOLS,
+  QUARANTINE_REASON_CODES,
+  QUARANTINE_SOURCES,
+} from "./types.ts";
 import { parseCatalogModel } from "./catalog-parse.ts";
 import { parseBaseUrl } from "./urls.ts";
 import { FOURTEEN_DAYS_MS } from "./constants.ts";
@@ -17,6 +28,7 @@ import type {
   Availability,
   BaseUrlPatch,
   CatalogModel,
+  CuratedModelPatch,
   DeprecatedEntry,
   Patches,
   Protocol,
@@ -52,7 +64,9 @@ function parseQuarantineSource(value: unknown): QuarantineSource | undefined {
   return QUARANTINE_SOURCES.find((source) => source === value);
 }
 
-function parseQuarantineReasonCode(value: unknown): QuarantineReasonCode | undefined {
+function parseQuarantineReasonCode(
+  value: unknown,
+): QuarantineReasonCode | undefined {
   if (!isString(value)) return undefined;
   return QUARANTINE_REASON_CODES.find((code) => code === value);
 }
@@ -60,7 +74,10 @@ function parseQuarantineReasonCode(value: unknown): QuarantineReasonCode | undef
 function parseAvailability(value: unknown): Availability | undefined {
   if (!isRecord(value)) return undefined;
   if (value.kind === "unverified") return { kind: "unverified" };
-  if (value.kind === "verified" && (value.liveSource === "live" || value.liveSource === "fixture")) {
+  if (
+    value.kind === "verified" &&
+    (value.liveSource === "live" || value.liveSource === "fixture")
+  ) {
     return { kind: "verified", liveSource: value.liveSource };
   }
   return undefined;
@@ -79,26 +96,45 @@ export function parseModelsManifest(value: unknown): {
   readonly availability: Availability;
   readonly models: readonly CatalogModel[];
 } {
-  if (!isRecord(value) || !isCanonicalIsoInstant(value.generatedAt) || !isUnknownArray(value.models)) {
-    throw new StateFileParseError("models.json", "must be an object with a canonical generatedAt and a models array");
+  if (
+    !isRecord(value) ||
+    !isCanonicalIsoInstant(value.generatedAt) ||
+    !isUnknownArray(value.models)
+  ) {
+    throw new StateFileParseError(
+      "models.json",
+      "must be an object with a canonical generatedAt and a models array",
+    );
   }
   const provenance = parseProvenance(value.provenance);
   if (provenance === undefined) {
-    throw new StateFileParseError("models.json", "must carry a nonempty provenance string");
+    throw new StateFileParseError(
+      "models.json",
+      "must carry a nonempty provenance string",
+    );
   }
   const availability = parseAvailability(value.availability);
   if (availability === undefined) {
-    throw new StateFileParseError("models.json", "must carry a valid availability marker");
+    throw new StateFileParseError(
+      "models.json",
+      "must carry a valid availability marker",
+    );
   }
   const models: CatalogModel[] = [];
   const seen = new Set<string>();
   for (const entry of value.models) {
     const model = parseCatalogModel(entry);
     if (model === undefined) {
-      throw new StateFileParseError("models.json", "model entry is not a valid catalog model");
+      throw new StateFileParseError(
+        "models.json",
+        "model entry is not a valid catalog model",
+      );
     }
     if (seen.has(model.id)) {
-      throw new StateFileParseError("models.json", `duplicate model id "${model.id}"`);
+      throw new StateFileParseError(
+        "models.json",
+        `duplicate model id "${model.id}"`,
+      );
     }
     seen.add(model.id);
     models.push(model);
@@ -107,7 +143,9 @@ export function parseModelsManifest(value: unknown): {
 }
 
 /** Parse the quarantine.json artifact. */
-export function parseQuarantineFile(value: unknown): readonly QuarantineRecord[] {
+export function parseQuarantineFile(
+  value: unknown,
+): readonly QuarantineRecord[] {
   if (!isUnknownArray(value)) {
     throw new StateFileParseError("quarantine.json", "must be an array");
   }
@@ -115,17 +153,33 @@ export function parseQuarantineFile(value: unknown): readonly QuarantineRecord[]
   const seen = new Set<string>();
   for (const entry of value) {
     if (!isRecord(entry)) {
-      throw new StateFileParseError("quarantine.json", "entry must be an object");
+      throw new StateFileParseError(
+        "quarantine.json",
+        "entry must be an object",
+      );
     }
     const id = isSafeModelId(entry.id) ? entry.id : undefined;
-    const detectedAt = isCanonicalIsoInstant(entry.detectedAt) ? entry.detectedAt : undefined;
+    const detectedAt = isCanonicalIsoInstant(entry.detectedAt)
+      ? entry.detectedAt
+      : undefined;
     const source = parseQuarantineSource(entry.source);
     const reasonCode = parseQuarantineReasonCode(entry.reasonCode);
-    if (id === undefined || detectedAt === undefined || source === undefined || reasonCode === undefined) {
-      throw new StateFileParseError("quarantine.json", "entry must carry a safe id, a canonical detectedAt, source and reasonCode");
+    if (
+      id === undefined ||
+      detectedAt === undefined ||
+      source === undefined ||
+      reasonCode === undefined
+    ) {
+      throw new StateFileParseError(
+        "quarantine.json",
+        "entry must carry a safe id, a canonical detectedAt, source and reasonCode",
+      );
     }
     if (seen.has(id)) {
-      throw new StateFileParseError("quarantine.json", `duplicate quarantine id "${id}"`);
+      throw new StateFileParseError(
+        "quarantine.json",
+        `duplicate quarantine id "${id}"`,
+      );
     }
     seen.add(id);
     records.push({ id, detectedAt, source, reasonCode });
@@ -134,7 +188,9 @@ export function parseQuarantineFile(value: unknown): readonly QuarantineRecord[]
 }
 
 /** Parse the deprecated.json artifact (grace entries plus eviction tombstones). */
-export function parseDeprecatedFile(value: unknown): readonly DeprecatedEntry[] {
+export function parseDeprecatedFile(
+  value: unknown,
+): readonly DeprecatedEntry[] {
   if (!isUnknownArray(value)) {
     throw new StateFileParseError("deprecated.json", "must be an array");
   }
@@ -142,28 +198,57 @@ export function parseDeprecatedFile(value: unknown): readonly DeprecatedEntry[] 
   const seen = new Set<string>();
   for (const entry of value) {
     if (!isRecord(entry)) {
-      throw new StateFileParseError("deprecated.json", "entry must be an object");
+      throw new StateFileParseError(
+        "deprecated.json",
+        "entry must be an object",
+      );
     }
     const id = isSafeModelId(entry.id) ? entry.id : undefined;
     if (id === undefined || !isCanonicalIsoInstant(entry.deprecatedAt)) {
-      throw new StateFileParseError("deprecated.json", "entry must carry a safe id and a canonical deprecatedAt");
+      throw new StateFileParseError(
+        "deprecated.json",
+        "entry must carry a safe id and a canonical deprecatedAt",
+      );
     }
-    const evictedAt = entry.evictedAt === undefined ? undefined : isCanonicalIsoInstant(entry.evictedAt) ? entry.evictedAt : null;
+    const evictedAt =
+      entry.evictedAt === undefined
+        ? undefined
+        : isCanonicalIsoInstant(entry.evictedAt)
+          ? entry.evictedAt
+          : null;
     if (evictedAt === null) {
-      throw new StateFileParseError("deprecated.json", `entry ${id} has a non-canonical evictedAt`);
+      throw new StateFileParseError(
+        "deprecated.json",
+        `entry ${id} has a non-canonical evictedAt`,
+      );
     }
-    if (evictedAt !== undefined && Date.parse(evictedAt) <= Date.parse(entry.deprecatedAt) + FOURTEEN_DAYS_MS) {
-      throw new StateFileParseError("deprecated.json", `entry ${id} evictedAt must be strictly later than deprecatedAt + 14 days`);
+    if (
+      evictedAt !== undefined &&
+      Date.parse(evictedAt) <= Date.parse(entry.deprecatedAt) + FOURTEEN_DAYS_MS
+    ) {
+      throw new StateFileParseError(
+        "deprecated.json",
+        `entry ${id} evictedAt must be strictly later than deprecatedAt + 14 days`,
+      );
     }
     const model = parseCatalogModel(entry.model);
     if (model === undefined) {
-      throw new StateFileParseError("deprecated.json", `entry ${id} lacks a valid frozen model`);
+      throw new StateFileParseError(
+        "deprecated.json",
+        `entry ${id} lacks a valid frozen model`,
+      );
     }
     if (model.id !== id) {
-      throw new StateFileParseError("deprecated.json", `entry id "${id}" differs from frozen model id "${model.id}"`);
+      throw new StateFileParseError(
+        "deprecated.json",
+        `entry id "${id}" differs from frozen model id "${model.id}"`,
+      );
     }
     if (seen.has(id)) {
-      throw new StateFileParseError("deprecated.json", `duplicate deprecated id "${id}"`);
+      throw new StateFileParseError(
+        "deprecated.json",
+        `duplicate deprecated id "${id}"`,
+      );
     }
     seen.add(id);
     entries.push({
@@ -187,6 +272,15 @@ function parseBaseUrlPatch(value: unknown): BaseUrlPatch | undefined {
   return { baseUrl, evidence: value.evidence };
 }
 
+/** Parse one curated model patch: a full catalog model plus its evidence. */
+function parseCuratedModelPatch(value: unknown): CuratedModelPatch | undefined {
+  if (!isRecord(value)) return undefined;
+  const model = parseCatalogModel(value.model);
+  const evidence = parseProvenance(value.evidence);
+  if (model === undefined || evidence === undefined) return undefined;
+  return { model, evidence };
+}
+
 /** Parse the patches.json artifact; an absent map means no patches. */
 export function parsePatchesFile(value: unknown): Patches {
   if (!isRecord(value)) {
@@ -194,21 +288,62 @@ export function parsePatchesFile(value: unknown): Patches {
   }
   const raw = value.baseUrlByProtocol;
   if (raw !== undefined && !isRecord(raw)) {
-    throw new StateFileParseError("patches.json", "baseUrlByProtocol must be an object when present");
+    throw new StateFileParseError(
+      "patches.json",
+      "baseUrlByProtocol must be an object when present",
+    );
   }
   const baseUrlByProtocol: Partial<Record<Protocol, BaseUrlPatch>> = {};
   if (raw !== undefined) {
     for (const [key, patchRaw] of Object.entries(raw)) {
       const protocol = parseProtocol(key);
       if (protocol === undefined) {
-        throw new StateFileParseError("patches.json", `unknown protocol key "${key}"`);
+        throw new StateFileParseError(
+          "patches.json",
+          `unknown protocol key "${key}"`,
+        );
       }
       const patch = parseBaseUrlPatch(patchRaw);
       if (patch === undefined) {
-        throw new StateFileParseError("patches.json", `patch for "${key}" must carry baseUrl and evidence strings`);
+        throw new StateFileParseError(
+          "patches.json",
+          `patch for "${key}" must carry baseUrl and evidence strings`,
+        );
       }
       baseUrlByProtocol[protocol] = patch;
     }
   }
-  return { baseUrlByProtocol };
+  const rawModels = value.modelsById;
+  if (rawModels !== undefined && !isRecord(rawModels)) {
+    throw new StateFileParseError(
+      "patches.json",
+      "modelsById must be an object when present",
+    );
+  }
+  const modelsById = new Map<string, CuratedModelPatch>();
+  if (rawModels !== undefined) {
+    for (const [id, patchRaw] of Object.entries(rawModels)) {
+      if (!isSafeModelId(id)) {
+        throw new StateFileParseError(
+          "patches.json",
+          `curated model key "${id}" is not a safe canonical model id`,
+        );
+      }
+      const patch = parseCuratedModelPatch(patchRaw);
+      if (patch === undefined) {
+        throw new StateFileParseError(
+          "patches.json",
+          `curated model "${id}" must carry a valid model and a nonempty evidence string`,
+        );
+      }
+      if (patch.model.id !== id) {
+        throw new StateFileParseError(
+          "patches.json",
+          `curated model "${id}" must declare its own id`,
+        );
+      }
+      modelsById.set(id, patch);
+    }
+  }
+  return { baseUrlByProtocol, modelsById };
 }
