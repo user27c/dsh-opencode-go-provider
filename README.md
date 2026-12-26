@@ -1,5 +1,9 @@
 # dsh-opencode-go-provider
 
+> **Upstream & Local Changes**: Maintained from [`edynasty/dsh-opencode-go-provider`](https://github.com/edynasty/dsh-opencode-go-provider) (MIT) on branch `dsh-0.2.0-rc.2`. Local additions include the offline `deepseek-v4.1-flash` catalog override in `catalog/models.json` and accepting advisory `options.purpose` metadata in `src/options.ts`. See [README.zh.md](README.zh.md) for full Chinese documentation.
+
+![CLI status and embedded catalog overview](docs/screenshots/status-catalog.png)
+
 OpenCode Go LLM provider bundle for DeepSeek Harness (DSH rc.6): a single
 `opencode-go` model route over the OpenCode Go gateway, with a Web Connect
 settings card, a stale-while-revalidate model catalog and safe diagnostic

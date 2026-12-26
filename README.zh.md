@@ -1,5 +1,14 @@
 # dsh-opencode-go-provider
 
+> **上游来源与本地改造说明**：本仓库基于 [`edynasty/dsh-opencode-go-provider`](https://github.com/edynasty/dsh-opencode-go-provider)（MIT）维护并同步本地改动（分支 `dsh-0.2.0-rc.2`）：
+> - 在 `catalog/models.json` 新增本地离线模型覆盖 `deepseek-v4.1-flash`（支持 text/image、1M 上下文、low/high/max 推理强度）。
+> - 在 `src/options.ts` 放行咨询性元数据字段 `options.purpose`（如 `compaction`），避免拒绝合法请求。
+> - 客户端类型包适配至 `0.2.1-rc.2`（注：编译产物针对 `0.1.0-rc.6`/`0.2.x` peer 图，当前在本机 `dsh-tui` profile 启用；升级至更高版本 `@deepseek-ai/dsh-llm` 时需同步适配 `assertUsableApiKey` 等导出）。
+
+## 界面与目录概览
+
+![CLI 状态与内嵌模型目录概览](docs/screenshots/status-catalog.png)
+
 面向 DeepSeek Harness（DSH rc.6）的 OpenCode Go LLM provider 组合包：单个
 `opencode-go` 模型路由接入 OpenCode Go 网关，附带 Web Connect 设置卡、
 stale-while-revalidate 模型目录与安全的诊断命令。

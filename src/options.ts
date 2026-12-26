@@ -44,10 +44,6 @@ export function assertSupportedOptions(options: GenerateOptions): void {
   if (options.stop !== undefined) {
     throw llmError("opencode-go does not support GenerateOptions.stop", UNSUPPORTED_OPTION);
   }
-  if (options.purpose !== undefined) {
-    throw llmError(
-      `opencode-go does not support GenerateOptions.purpose "${options.purpose}"`,
-      UNSUPPORTED_OPTION,
-    );
-  }
+  // `purpose` is advisory metadata (e.g. "compaction"); it does not change
+  // the wire request, so accept it instead of rejecting the call.
 }
